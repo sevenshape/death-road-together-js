@@ -151,8 +151,8 @@ class MissionPanel {
         const seat = this.core.localSlot();
         if (seat < 1 || seat > 3) return false;
         this.p.view.writeByteArray(Array.from(b.subarray(0, STATE_BYTES)));
-        if (!(v.deployed & (1 << seat))) this.core.panelGuestOut();
-        else if (this.p.projected.readU8()) this.core.panelProject();
+        if (!(v.deployed & (1 << seat))) this.guestOut();
+        else if (this.p.projected.readU8()) this.project();
         return true;
     }
 

@@ -23,6 +23,22 @@ cloud storage. The order (each: port, parity check where it can be extracted, be
   switches, VM words, boot hook, keys, content catalog / fingerprint, the allowlist.
 - 37. Strip: C++ keeps only the Steam pieces above, with a small export surface for JS.
 
+Done so far (one commit each, bench-checked):
+- 26: particle sync and the probes deleted (Particles packets are read and ignored).
+- 27: qa-title.js (the QA town / title checks, dr-qa-* words); title_check.h deleted.
+- 28: run_ui.h down to the forwarders and update_online_ui.
+- 29: text-size.js patches the 8 text call sites itself (Memory.patchCode; ~600-2,600 draws a second in
+  JS); menu_layout.h / display_modes.h deleted.
+- 30: draw.js: the game's turtle and sprites from JS, and a CModule for many squares a frame (the vote's
+  tags and dice). Measured with DRTC_TEST_DICE (~200,000 squares a second): native 0.063 us a square, JS
+  calling the game per square 2.2 us (~7 ms a frame), CModule 0.063 us; works under the Gadget too. Rule
+  from here: hot loops a CModule in JS, the rest plain JS. vote_paint.h deleted, vote_game.h / vote_dice.h
+  down to state.
+- 31: mission_panel.h down to state and the game's hook forwarders (no JS: stock behaviour). The host's
+  tab builders are JS callbacks put in the game's tab table (wrapHostLayouts), the guest's "no longer in
+  the panel" is JS (guestOut). DRT_CHECK_PANEL and drt_panel_sample(_native) / project(_native) /
+  advance / guest_out / drt_wrap_host_layouts removed. Bench: the guest's swap "swapped", host Esc panel.
+
 **2026-12-04: Frida host, step 1 (`frida/`, see frida/README.md).** JavaScript now drives dr_online.dll
 instead of the feature pack's closed bridge: new exports `drt_claim_host/start/tick/key/stop/status`;
 after `drt_claim_host` the old `dr_online_*` (still looked up by the bridge) do nothing. Not a protocol

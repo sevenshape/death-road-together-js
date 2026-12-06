@@ -205,12 +205,10 @@ Bench note: the fake Steam still needs the real Steam client running ("Steam is 
 sampling the panel state from the game and sending it to guests (100 ms apart), the guest's projection of
 the host's roster into its own game and putting its records back, opening / closing (Esc, the game's focus
 and pop-ups), CREW n/m >, FOLLOWS Pn, the gear swap buttons, freezing the world while everyone is in the
-panel, and the host's tab builders scoped to the crew page. The game's hooks stay native functions that
-forward to JS (the game needs native pointers); `drt_panel_claim_more` takes the 16 callbacks.
-Checked in the game with `DRT_CHECK_PANEL=1`: on the host, the native and JS sample from the same state
-every refresh (~2,400 per run, a gear swap included): state and all 12 inventories identical; on a guest,
-every projection (Esc in a location) run natively and in JS from the same memory: team, supplies,
-selection, 8 character records and 8 bodies identical. Regression: everyone-down / RESTART RUN cycles with
+panel, and the host's tab builders scoped to the crew page (JS callbacks in the game's tab table). The
+game's hooks stay native functions that forward to JS until step 36; `drt_panel_claim_more` takes the 15
+callbacks. Before step 31 deleted the native copies, `DRT_CHECK_PANEL=1` compared them in the game: the
+host's sample (~2,400 per run) and a guest's projection, identical. Regression: everyone-down / RESTART RUN cycles with
 the panel test in each new location.
 Bug caught by Node before the game: `Object.assign` runs getters while copying them; methods with getters
 are added with `Object.defineProperties(..., Object.getOwnPropertyDescriptors(...))`.

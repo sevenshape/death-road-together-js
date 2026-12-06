@@ -8,11 +8,10 @@
 //  - the panel opening and closing (Esc, the game's focus and pop-ups), the crew pages (CREW n/m >),
 //    FOLLOWS Pn for a selected NPC on the host's Status tab, the gear swap buttons, freezing the world while
 //    everyone is in the panel, and the host's tab builders scoped to the current crew page.
-// The game's hooks stay native functions (the game needs native pointers); they forward here.
-// Test: DRT_CHECK_PANEL=1 (host) runs the native sample too each refresh and compares what both read.
+// The game's hooks stay native functions (mission_panel.h) until the core's frame moves here; they forward here.
+// The host's tab builders are this module's own callbacks in the game's tab table (wrapHostLayouts).
 
 const log = require('../log');
-const win = require('../win32');
 
 const f = Math.fround;
 const CREW = 8, FIRST_MENU_BODY = 599 - CREW + 1, CHARACTER_BYTES = 0x2e0, BODY_BYTES = 0x304;
@@ -30,7 +29,7 @@ module.exports = function addRest(MissionPanel) {
             this.g = {
                 screen: fn(0x4069e0, 'int', []), characterRecord: fn(0x428ae0, 'pointer', ['int']), slotCount: fn(0x429b50, 'int', ['pointer']),
                 slotWeapon: fn(0x429b80, 'int', ['pointer', 'int']), openPopup: fn(0x48ae20, 'void', ['int']), closePopup: fn(0x4749f0, 'void', []),
-                optionsReturn: fn(0x478490, 'void', ['int']), backTo: fn(0x474780, 'void', ['int']), focused: fn(0x4051b0, 'int', []),
+                optionsReturn: fn(0x478490, 'void', ['int']), backTo: fn(0x474780, 'void', ['int']), cleanHistory: fn(0x474760, 'void', []), focused: fn(0x4051b0, 'int', []),
                 updateWorld: fn(0x457500, 'void', []), rebuildTab: fn(0x478e70, 'void', []), portraitDefault: fn(0x4b1f20, 'int', ['pointer', 'int']),
                 buttonDefault: fn(0x47acf0, 'int', ['pointer', 'int']), swap: fn(0x4b0350, 'void', ['pointer', 'pointer']),
                 addButton: fn(0x41cb70, 'pointer', ['float', 'float', 'int', 'pointer', 'pointer']),
@@ -44,7 +43,8 @@ module.exports = function addRest(MissionPanel) {
             this.selectedFollow = 0;
             this.followLabel = Memory.alloc(64);
             this.pageLabel = Memory.alloc(32);
-            this.check = !!win.getEnv('DRT_CHECK_PANEL'); this.checked = 0; this.differences = 0;
+            this.originalLayouts = [null, null, null];
+            this.layoutWrappers = [0, 1, 2].map(tab => new NativeCallback(() => this.hostLayout(tab), 'void', [], 'mscdecl'));
             // the buttons this module makes or takes over
             this.statusPortrait = cb('status_portrait', (b, e) => this.onStatusPortrait(b, e), 'int', ['pointer', 'int'], 0);
             this.followButton = cb('follow_button', (b, e) => this.onFollowButton(b, e), 'int', ['pointer', 'int'], 0);
@@ -53,7 +53,7 @@ module.exports = function addRest(MissionPanel) {
                 cb('sample', () => this.sample(), 'void', [], undefined),
                 cb('refresh', () => this.refresh(), 'void', [], undefined),
                 cb('reset', () => this.reset(), 'void', [], undefined),
-                cb('project', () => this.projectChecked(), 'void', [], undefined),
+                cb('project', () => this.project(), 'void', [], undefined),
                 cb('restore', () => this.restore(), 'void', [], undefined),
                 cb('native_menu', () => (this.nativeMenu() ? 1 : 0), 'int', [], 0),
                 cb('shared', () => (this.shared() ? 1 : 0), 'int', [], 0),
@@ -65,7 +65,6 @@ module.exports = function addRest(MissionPanel) {
                 cb('focus', () => this.focus(), 'int', [], 0),
                 cb('popup', layout => this.popup(layout), 'void', ['int'], undefined),
                 cb('update_world', () => { if (!this.shared() || !this.freeze()) this.g.updateWorld(); }, 'void', [], undefined),
-                cb('host_layout', (tab, original) => this.hostLayout(tab, original), 'void', ['int', 'pointer'], undefined),
             ];
             const table = Memory.alloc(4 * this.rest.length);
             this.rest.forEach((c, i) => table.add(4 * i).writePointer(c));
@@ -155,7 +154,7 @@ module.exports = function addRest(MissionPanel) {
 
         // every frame on the host in a location: sample, the crew, and each guest's copy (100 ms apart)
         refresh() {
-            if (this.check) this.checkSample(); else this.sample();
+            this.sample();
             this.core.publishCrew();
             const now = this.now();
             if (now < this.nextSend) return;
@@ -165,21 +164,6 @@ module.exports = function addRest(MissionPanel) {
                 if (!this.core.peerConnected(i - 1) || !this.core.peerHasView(i - 1) || this.core.peerMissionEpoch(i - 1) !== epoch) { this.sent[i] = new Uint8Array(STATE_BYTES); continue; }
                 if (view.some((x, k) => x !== this.sent[i][k]) && this.core.sendPeer(i - 1, 19, view)) this.sent[i] = view.slice();
             }
-        },
-        // DRT_CHECK_PANEL: the native sample and this one from the same state; compare the state and inventories
-        checkSample() {
-            const p = this.p, before = { view: p.view.readByteArray(STATE_BYTES), previous: p.previous.readByteArray(INVENTORIES * p.inventoryBytes) };
-            this.core.panelSampleNative();
-            const native = { view: new Uint8Array(p.view.readByteArray(STATE_BYTES)), previous: new Uint8Array(p.previous.readByteArray(INVENTORIES * p.inventoryBytes)) };
-            p.view.writeByteArray(before.view); p.previous.writeByteArray(before.previous);
-            this.sample();
-            const js = { view: new Uint8Array(p.view.readByteArray(STATE_BYTES)), previous: new Uint8Array(p.previous.readByteArray(INVENTORIES * p.inventoryBytes)) };
-            this.checked++;
-            const diff = [];
-            native.view.forEach((x, i) => { if (x !== js.view[i]) diff.push(`state byte ${i}: js ${js.view[i]} native ${x}`); });
-            native.previous.forEach((x, i) => { if (x !== js.previous[i]) diff.push(`inventory byte ${i}: js ${js.previous[i]} native ${x}`); });
-            if (diff.length && ++this.differences <= 5) log.warn(`panel check ${this.checked}: ${diff.slice(0, 6).join('; ')}`);
-            if (this.checked % 600 === 0) log.info(`panel check: ${this.checked} samples compared, ${this.differences} with differences`);
         },
 
         reset() {
@@ -228,31 +212,12 @@ module.exports = function addRest(MissionPanel) {
                 }
             }
         },
-        // DRT_CHECK_PANEL on a guest: the native projection and this one from the same memory; compare it all
-        projectionMemory() {
-            const parts = [ptr(0x9e2250).readByteArray(16), ptr(0x9e2260).readByteArray(28), ptr(0xa10334).readByteArray(4), this.p.projected.readByteArray(1)];
-            for (let i = 0; i < CREW; i++) { parts.push(this.projectedCharacter(i).readByteArray(CHARACTER_BYTES)); parts.push(this.thing(FIRST_MENU_BODY + i).readByteArray(BODY_BYTES)); }
-            return parts.map(b => new Uint8Array(b));
+        // guest: the host's panel no longer includes us: close our own panel and its projected roster
+        guestOut() {
+            const dismiss = this.nativeMenu();
+            this.setOpened(false); this.restore();
+            if (dismiss) { this.g.cleanHistory(); this.g.backTo(this.m.guestState.toInt32()); }
         },
-        writeProjectionMemory(parts) {
-            ptr(0x9e2250).writeByteArray(parts[0]); ptr(0x9e2260).writeByteArray(parts[1]); ptr(0xa10334).writeByteArray(parts[2]); this.p.projected.writeByteArray(parts[3]);
-            for (let i = 0; i < CREW; i++) { this.projectedCharacter(i).writeByteArray(parts[4 + 2 * i]); this.thing(FIRST_MENU_BODY + i).writeByteArray(parts[5 + 2 * i]); }
-        },
-        checkProject() {
-            const before = this.projectionMemory();
-            this.core.panelProjectNative();
-            const native = this.projectionMemory();
-            this.writeProjectionMemory(before);
-            this.project();
-            const js = this.projectionMemory();
-            const names = ['team', 'supplies', 'selection', 'projected'];
-            const diff = [];
-            native.forEach((part, k) => part.forEach((x, i) => { if (x !== js[k][i] && diff.length < 6) diff.push(`${k < 4 ? names[k] : (k % 2 === 0 ? 'character ' : 'body ') + Math.floor((k - 4) / 2)} byte ${i}: js ${js[k][i]} native ${x}`); }));
-            this.projectionChecks = (this.projectionChecks || 0) + 1;
-            if (diff.length) log.warn(`projection check ${this.projectionChecks}: ${diff.join('; ')}`);
-            else if (this.projectionChecks <= 3 || this.projectionChecks % 100 === 0) log.info(`projection check ${this.projectionChecks}: identical`);
-        },
-        projectChecked() { if (this.check) this.checkProject(); else this.project(); },
         restore() {
             const p = this.p, s = this.saved;
             if (!p.projected.readU8()) return;
@@ -282,7 +247,7 @@ module.exports = function addRest(MissionPanel) {
             const seat = this.mySeat();
             if (this.isOpened() || seat < 0 || !(this.p.view.add(8).readU8() & (1 << seat))) return;
             this.setOpened(true); this.p.page.writeS32(0); this.m.lastTab.writeS32(-1);
-            this.pageLayoutInto(0, this.m.shownSlots); this.projectChecked(); this.command(Action.OpenMenu);
+            this.pageLayoutInto(0, this.m.shownSlots); this.project(); this.command(Action.OpenMenu);
             this.g.openPopup(layout);
         },
         key(scan) {
@@ -332,8 +297,18 @@ module.exports = function addRest(MissionPanel) {
         },
 
         // --- the host's tab builders, scoped to the crew page ---
-        hostLayout(tab, original) {
-            const build = new NativeFunction(original, 'void', [], 'mscdecl');
+        // put this module's wrappers in the game's tab table (Loot, Status, Gear), keeping each original builder
+        wrapHostLayouts() {
+            const names = ['Loot', 'Status', 'Gear'];
+            for (let i = 0; i < Math.min(3, ptr(0x86d9f8).readS32()); i++) {
+                const entry = ptr(0x86d920).add(0x30 * i), at = entry.readPointer();
+                if (at.isNull() || entry.add(4).readCString() !== names[i] || at.equals(this.layoutWrappers[i])) continue;
+                this.originalLayouts[i] = new NativeFunction(at, 'void', [], 'mscdecl'); entry.writePointer(this.layoutWrappers[i]);
+            }
+        },
+        hostLayout(tab) {
+            const build = this.originalLayouts[tab];
+            if (!build) return;
             if (!this.hosting() || !this.isOpened() || ptr(0x87b164).readS32() !== Layout.Status) { build(); return; }
             const slots = Memory.alloc(16); this.pageLayoutInto(tab, slots);
             const team = ptr(0x9e2250), original4 = team.readByteArray(16);
@@ -396,7 +371,7 @@ module.exports = function addRest(MissionPanel) {
             this.pageLayoutInto(tab, this.m.shownSlots); this.m.lastTab.writeS32(tab);
             const shown = this.shownSlots();
             for (let i = 0; i < 4; i++) this.m.shownIds.add(4 * i).writeS32(shown[i] < 0 ? 0 : this.crewEntry(shown[i]).add(5).readU8());
-            if (this.hosting()) this.core.wrapHostLayouts(); else this.projectChecked();
+            if (this.hosting()) this.wrapHostLayouts(); else this.project();
             this.g.rebuildTab();
         },
         onCrewPage(button, event) {
@@ -409,14 +384,14 @@ module.exports = function addRest(MissionPanel) {
         },
         rosterControls() {
             if (!this.isOpened() || this.g.screen() !== Screen.Popup || ptr(0x87b164).readS32() !== Layout.Status) return;
-            if (this.hosting()) this.core.wrapHostLayouts();
+            if (this.hosting()) this.wrapHostLayouts();
             const tab = ptr(0x86d9f4).readS32(), slotsMem = Memory.alloc(16);
             this.pageLayoutInto(tab, slotsMem);
             const slots = [0, 1, 2, 3].map(i => slotsMem.add(4 * i).readS32()), shown = this.shownSlots();
             let changed = this.m.lastTab.readS32() !== tab || slots.some((s, i) => s !== shown[i]);
             for (let i = 0; i < 4; i++) if (this.m.shownIds.add(4 * i).readS32() !== (slots[i] < 0 ? 0 : this.crewEntry(slots[i]).add(5).readU8())) changed = true;
             if (changed) this.rebuildTab(tab);
-            else if (this.p.projected.readU8() && this.m.crewDirty.readU8()) this.projectChecked();
+            else if (this.p.projected.readU8() && this.m.crewDirty.readU8()) this.project();
             this.m.crewDirty.writeU8(0);
             let b = this.controlFor(this.crewPageButton);
             const pageCount = this.p.pageCount.readS32();

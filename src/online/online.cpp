@@ -943,15 +943,14 @@ extern "C" __declspec(dllexport) void __cdecl drt_panel(DrtPanel *out){
     *out=DrtPanel{&panel::view,(uint8_t*)panel::previous,int(sizeof(panel::Inventory)),crew,int(sizeof(drmission::CrewEntry)),&epoch,
         &panel::opened,&panel::projected,&panel::page,&panel::page_count,survivor,road_team,&weapon_limit,&active};
 }
-extern "C" __declspec(dllexport) void __cdecl drt_panel_sample(){mission::panel::sample();}
-// step 10b: the rest of the panel (claim with 16 callbacks, in the order of the js struct after page_layout)
+// step 10b: the rest of the panel (claim with 15 callbacks, in the order of the js struct after page_layout)
 extern "C" __declspec(dllexport) void __cdecl drt_panel_claim_more(void **f){
     using namespace mission::panel;
     js.sample=(void(__cdecl*)())f[0];js.refresh=(void(__cdecl*)())f[1];js.reset=(void(__cdecl*)())f[2];js.project=(void(__cdecl*)())f[3];
     js.restore=(void(__cdecl*)())f[4];js.native_menu=(int(__cdecl*)())f[5];js.shared=(int(__cdecl*)())f[6];js.open_menu=(void(__cdecl*)(int))f[7];
     js.options_return=(void(__cdecl*)(int))f[8];js.refresh_menu=(void(__cdecl*)())f[9];js.key=(int(__cdecl*)(int))f[10];
     js.swap_buttons=(void(__cdecl*)(void*,void*))f[11];js.focus=(int(__cdecl*)())f[12];js.popup=(void(__cdecl*)(int))f[13];
-    js.update_world=(void(__cdecl*)())f[14];js.host_layout=(void(__cdecl*)(int,void*))f[15];
+    js.update_world=(void(__cdecl*)())f[14];
 }
 struct DrtPanelMore{int *character;uint64_t *follow_player;bool *crew_dirty,*background,*installed;void *guest_state;int *shown_slots,*shown_ids,*last_tab;};
 extern "C" __declspec(dllexport) void __cdecl drt_panel_more(DrtPanelMore *out){
@@ -975,15 +974,10 @@ extern "C" __declspec(dllexport) void __cdecl drt_crew(DrtCrew *out){
 extern "C" __declspec(dllexport) void *__cdecl drt_peer_last_crew(int i){return i>=0&&i<3?(void*)peers[i].last_crew:nullptr;}
 extern "C" __declspec(dllexport) void __cdecl drt_read_crew_native(int slot,drmission::CrewEntry *out){*out=mission::read_crew_native(slot);}
 extern "C" __declspec(dllexport) int __cdecl drt_pet_valid(int bank,int body){return mission::pet_valid(unsigned(bank),unsigned(body));}
-// (DRT_CHECK_PANEL) the native sample, with the JS one set aside for the call
-extern "C" __declspec(dllexport) void __cdecl drt_panel_sample_native(){auto keep=mission::panel::js.sample;mission::panel::js.sample=nullptr;mission::panel::sample();mission::panel::js.sample=keep;}
-extern "C" __declspec(dllexport) void __cdecl drt_panel_project_native(){auto keep=mission::panel::js.project;mission::panel::js.project=nullptr;mission::panel::project_roster();mission::panel::js.project=keep;}
 extern "C" __declspec(dllexport) int __cdecl drt_crew_stats_offset(){return int(offsetof(drmission::CrewEntry,stats));}
-extern "C" __declspec(dllexport) void __cdecl drt_wrap_host_layouts(){mission::panel::wrap_host_layouts();}
 extern "C" __declspec(dllexport) int __cdecl drt_follow_seat(int id){return id>0&&id<256?mission::follow_seat(id):-1;}
 extern "C" __declspec(dllexport) const char *__cdecl drt_player_name(int seat){return seat<0||seat>3?"":available?persona(seats[seat].id):seats[seat].character.name;}
 extern "C" __declspec(dllexport) int __cdecl drt_peer_connected(int i){return i>=0&&i<3&&peers[i].connection!=0;}
-extern "C" __declspec(dllexport) void __cdecl drt_panel_advance(){mission::panel::advance();}
 extern "C" __declspec(dllexport) int __cdecl drt_field_npc(int id){return mission::field_npc(id);}
 extern "C" __declspec(dllexport) uint8_t *__cdecl drt_crew_body(int id){return mission::crew_body(id);}
 extern "C" __declspec(dllexport) void __cdecl drt_car_menu_pick(int seat,int word){mission::car_menu_pick(seat,word);}
@@ -992,13 +986,6 @@ extern "C" __declspec(dllexport) int __cdecl drt_in_mission(){return mission::pa
 extern "C" __declspec(dllexport) int __cdecl drt_peer_has_view(int i){return i>=0&&i<3&&peers[i].has_view;}
 extern "C" __declspec(dllexport) uint32_t __cdecl drt_peer_mission_epoch(int i){return i>=0&&i<3?peers[i].mission_epoch:0;}
 extern "C" __declspec(dllexport) void __cdecl drt_peer_clear_input(int i){if(i>=0&&i<3){peers[i].input={};peers[i].input_at=0;}}
-// guest: the host's panel no longer includes us: close our own panel and its projected roster
-extern "C" __declspec(dllexport) void __cdecl drt_panel_guest_out(){
-    using namespace mission::panel;
-    bool dismiss=native_menu();opened=false;restore_projection();
-    if(dismiss){FN(0x474760,void,void)();FN(0x474780,void,void*)(mission::guest_state);}
-}
-extern "C" __declspec(dllexport) void __cdecl drt_panel_project(){mission::panel::project_roster();}
 // The vote's remaining UI (vote-ui.js) and the text size (text-size.js).
 extern "C" __declspec(dllexport) void __cdecl drt_vote_claim_ui(void *tick,void *clear_prompt,void *close_host,void *reset){
     using namespace eventvote;
