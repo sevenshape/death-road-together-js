@@ -1,0 +1,677 @@
+# Where we left off
+
+**2026-12-04: Frida host, step 1 (`frida/`, see frida/README.md).** JavaScript now drives dr_online.dll
+instead of the feature pack's closed bridge: new exports `drt_claim_host/start/tick/key/stop/status`;
+after `drt_claim_host` the old `dr_online_*` (still looked up by the bridge) do nothing. Not a protocol
+change. How the bridge calls us (found with Frida on a running drtc-game.exe):
+- drtc-game.exe = stock prog.exe layout (same sections and addresses) + 374 small in-place patches
+  (5-10 byte jumps) + a `.drmod` section (VA 0xa60000, 0x53572 bytes). Jumps go through a pointer table
+  at 0xab04a0.. into dr_rare_unlocks.dll; e.g. 0x404010 -> jmp [0xab04ec] -> dr_rare_unlocks+0x9940.
+- per frame: the main loop calls 0x404010 at 0x404f89 (after bumping 0x530320/0x530360); the bridge's
+  handler calls dr_online_tick from there (dr_rare_unlocks+0xa370).
+- start: after the bridge's "Collection ready" log, only if DRTC_ONLINE_FINGERPRINT is set:
+  `dr_online_start(<exe folder>, %APPDATA%\.madgarden\DR2C, 1)`; stop is registered with atexit.
+- key: the bridge's event handler passes the SDL_Event to dr_online_key; nonzero = consumed. JS does
+  the same by replacing SDL2!SDL_PollEvent.
+Tested in a test copy: core started from JS on the first frame, "Steam ready", update check ran.
+**Step 2 the same day: the update check is JS** (frida/src/modules/update.js; C++ seam: update::js_owned,
+drt_update_claim/state, drt_on_bind/set_status/log/config_dir). Tested in DeathRoadToCanada_frida (a stock
+copy with the mod installed): found v1.3.4, title shows the version and NEW UPDATE. Lesson: a
+NativeCallback C++ keeps must stay referenced from JS, or the GC frees it and the game crashes at the next
+call (first try crashed at start: drt_on_bind's callback). VM API used from JS: 0x4242a0 define word,
+0x48fb60 evaluate, 0x4252c0 find, 0x424b80 push string (VM 0xa3fb20).
+**Step 3: the bench runs under Frida** (`tests/two_copies.ps1 -Frida <repo>\frida`, Windows PowerShell
+only). Bench folder on the owner's PC: <bench> (ModdedGame = clean stock copy). Fake
+Steam now builds with Zig (tests/fake_steam/build.sh; llvm-mingw no longer needed); lld writes .def
+forwarders as "_steam_api_real.X" (game exits 0xC0000135), fix_forwarders.py rewrites them. Tested: two
+copies under Frida, lobby + invite + join, a started run with the guest drawing the host's world, no crash.
+**Step 4: friend codes are JS** (frida/src/modules/invite-code.js; C++ seam: invite_code::js_owned,
+drt_invite_claim / drt_invite_join / drt_lobby; test switch DRTC_TEST_CLIPBOARD=<file>). Bench under
+Frida: join with a code works, a wrong code is refused, overlay / copy / refresh answer. Bug found on the
+way: Frida's readCString(n) reads n bytes past the NUL (the secret read back as "Y892RN" + garbage, so
+nobody was admitted).
+**Step 5: ready up is JS** (frida/src/modules/ready-up.js; C++ seam: ready::js_owned, drt_ready_claim,
+drt_seats, drt_send_host / drt_broadcast (type and size checked), drt_start_selected_run). Matches
+ready_up.h on a 28-step scenario; bench under Frida: both READY UP, countdown on both screens, the host
+starts after 5 s.
+**Step 6: the vote art draws from JS** (frida/src/modules/vote-art.js; C++ seam: paint::js_owned,
+dice::js_owned, drt_vote_art_claim, drt_draw_squares). Bit-identical to vote_paint.h / vote_dice.h on
+128,330 squares (Math.fround at every float step). The dev runner now uses Frida's V8 runtime: QuickJS
+drew the d20 blessing at 11-34 FPS, V8 at 59-60; a production Gadget needs "runtime": "v8".
+**Step 7a: the vote's host decisions are JS** (frida/src/modules/vote-flow.js; C++ seam:
+eventvote::js_owned, drt_vote_claim, drt_vote_host (pointers to ballot / pending_choice / sequence /
+resolving), drt_living_seats, drt_dice_start / drt_dice_rolling, drt_vote_marks_landing,
+drt_vote_resolve). Same answers as vote.h on 20,000 ballots + 5,000 roll-offs; bench: tied event votes
+rolled off by JS and applied, the run goes on (3/4; the 4th looped on the hint page because the guest's
+test vote for "Read another Hint" beat the host's autoplay, a race between test switches).
+**Step 7b: the rest of the vote flow is JS** (open_host, the guest's receiving / display / picks, marks;
+C++ seam: drt_vote_claim_more, drt_vote_guest, drt_vote_members / settings / clear_prompt /
+load_paint / modal / settings_page, drt_local_slot). Packets and guest answers identical to the C++
+pieces extracted from vote_game.h (400 events, 300 damaged sequences). DRTC_TEST_GUEST_VOTE now picks
+HIT THE ROAD on the opening hint page (the owner's rule: the first choice is the left one).
+**Step 7c: the lobby rules are JS** (frida/src/modules/lobby-rules.js; C++ seam: drt_rules_claim,
+drt_peer_ready / drt_peer_rules / drt_send_peer / drt_close_peer, drt_vote_local_menu). Same answers as
+the extracted C++ on 6,000 cases; bench: the host's Host choice / 20 s reaches the guest's settings page and
+the run follows it. DRTC_TEST_GUEST_VOTE no longer votes in Host mode (it got the guest dropped).
+**Step 8: the title layout is JS** (frida/src/modules/title-layout.js; C++ seam: title_layout() calls
+js_title_layout, drt_title_claim / drt_title_refs / drt_title_layout_native / drt_ready_label /
+drt_update_available / drt_seat_id / drt_kick). DRT_CHECK_TITLE=1 compares native and JS layouts every
+frame: identical apart from NEW UPDATE's clock-dependent pulse. DRTC_TEST_KICK=ms tests KICK (works).
+host.js: a module's tick failing now disables only that module (a test bug had turned online off).
+**Step 9: the run's UI is JS** (frida/src/modules/run-ui.js; C++ seam: js_run in run_ui.h, drt_run_claim /
+drt_run_state / drt_vote_showing / drt_leave / drt_mission_* / drt_reset_run_navigation /
+drt_vote_close_host / drt_restart_run / drt_dismiss_local_panel). Bench: 3 restart cycles in 150 s.
+**Bug fixed (C++): RESTART RUN stopped at the game's New Game screen** (restart_start_at was never set, so
+"cyoa{ start-the-actual-game-here }" 0.8 s later never ran; seen on the C++ path too). Set in party_frame
+right after enter_run_native.
+**Step 10a: the mission panel's rules are JS** (frida/src/modules/mission-panel.js; C++ seam: js in
+mission::panel (receive / command / page_layout), drt_panel, drt_panel_sample / advance / guest_out /
+project, drt_field_npc, drt_crew_body, drt_car_menu_pick, drt_in_mission, drt_peer_has_view /
+mission_epoch / clear_input). Same answers as the extracted C++ on 60,000 cases; bench: a guest's gear swap
+request is granted by the host's JS ("swapped"). DRTC_TEST_PANEL=ms (guest) tests it.
+**Step 10b: the whole mission panel is JS** (frida/src/modules/mission-panel-rest.js; C++: every panel
+function forwards to js.* when set, drt_panel_claim_more (16 callbacks), drt_panel_more, drt_apply_crew_look,
+drt_publish_crew, drt_wrap_host_layouts, drt_follow_seat, drt_player_name, drt_peer_connected, and
+drt_panel_sample_native / drt_panel_project_native for DRT_CHECK_PANEL=1, which compares native and JS
+sample (host) and projection (guest) in the game: identical).
+**Seen, not fixed (also on the C++ path):** pressing RESTART RUN also runs the invite screen's COPY and
+REFRESH FRIEND CODE (ops 71 and 72) once each, so codes handed out before a restart stop working.
+**Step 11: all the UI is JS** (frida/src/modules/vote-ui.js, text-size.js; C++: vote_tick / vote_reset /
+clear_prompt / close_host forward to JS (drt_vote_claim_ui), text_size load / options / menu_button_gaps
+forward (drt_text_claim; menu_button_gaps_native kept), drt_dice_state / dice_draw / vote_particles /
+paint_tag / draw_sprite / dialogue_seat / text_level / text_options_native / menu_gaps_native /
+menu_slider_native). DRT_CHECK_MENU=1: gaps and the Options slider identical to native. Bench: locks,
+marks, dice, restart, kick. src/online/lobby_ui.h holds a non-UTF-8 byte (0x92 in a comment): edit it
+byte-preserving (latin-1), not as UTF-8.
+Left native: the core (networking, mission sync, world mirror, the syncs, progression, title checks...).
+**Step 12: sound and light syncs are JS** (frida/src/modules/sync.js; C++: sound:: / light:: tick, receive,
+reset forward to js (drt_sync_claim), drt_sync gives the counters and light::received / have; apply and
+tile stay native). Bench: sounds 639 sent / 1,281 received / 639 played; guest view lit. DRT_PROFILE=1
+(host.js) logs the online work per frame: 0.15-0.9 ms average in a location.
+**Seen, not new (C++ path too):** a guest whose survivor dies while the host lives first sees the road /
+title screen with SPECTATING over it (PAUSE ROAD, ROAD ROSTER), not the host's world.
+**Step 13: characters and the cosmetics catalog are JS** (frida/src/modules/characters.js, from
+party_game.h engine_valid / describe / apply_character, content.h, party.h; C++: js_character forward,
+drt_character_claim, drt_characters gives rare_events / weapon_limit / game_mode / resolve_appearance /
+restore_rare). The catalog loads in the module's constructor: the core checks characters during its
+self-test at bind, before begin(). apply keeps C++'s order (rare event / restore_rare natively first, then
+the fields). Parity vs the extracted C++: 12,000 describe / apply cases, 0 differ. Bench: catalog loaded on
+both copies, lobby portraits, run started with 2/2 in the car, 0.24-0.73 ms a frame average.
+**Step 14: the lobby's script words answer from JS** (frida/src/modules/party-words.js, from party_game.h
+party_number / party_label; C++: both split into party_number_native / party_label_native, the words still
+pop and push and make labels plain; drt_party_claim, drt_party_number_native / label_native, drt_persona,
+drt_party gives the seats, selected / draft seat, mode_start_at, progress_baseline, self_id). JS answers the
+seat questions, lobby flags, game modes (list, names, pick, op 56 start menu), cloud setting, guest rules,
+guest leave, the invite-screen guard, award counters; everything else calls the native word. Parity:
+27,576 cases (seat rules, mode names) vs extracted C++, 0 differ. DRT_CHECK_PARTY=<frames>
+asks JS and native the same 356 side-effect-free questions: 0 differ in the lobby, after ready-up and on
+the start screens (both copies). Bench: mode pick in a lobby ("Ready up to start"), solo pick + op 56 open
+the game's New Game screen.
+**Step 15: the picker and the run's setup are JS** (frida/src/modules/picker.js, from party_game.h roll,
+select_character, freeze_party, prepare / restore_run_setup, has_run_draft, starting_slot,
+create_starting_character and ops 2-4, 8, 9, 12-14, 21, 26, 27; C++: those functions forward to js_pick
+(drt_pick_claim), drt_pick gives run_setup with field offsets, edit_pending / edit_source; helpers
+drt_push_roster, drt_joinable, drt_mission_character, drt_may_copy_pick, *_native for the check).
+DRT_CHECK_PARTY also compares has_run_draft / starting_slot with the native copies: 0 differ. Bench: host
+rolls ALFREDO, guest's pick (BERNARDA) goes to the host and back in the roster, a bot (ELIANNA) in seat 3,
+the run starts 3/3 in the car; 0.27-1.1 ms a frame. Still native in party_game.h: the rare library
+(ops 5/6, rare_library.h), Steam friends and invites (16, 17, 24, pump_invite), REMOVE BOT / toggle_bot,
+the cards' drawing and party_frame.
+**Step 16: the title's lobby frame, the cards and bots are JS** (frida/src/modules/lobby-frame.js, from
+party_game.h card / draw_head / toggle_bot / party_frame and op 57; C++: card, toggle_bot, party_frame
+forward to js_frame (drt_frame_claim; the buttons keep the native card pointer, so the layout finds them),
+drt_frame gives picker_pending, restart_* , left_title, the portrait check flags; drt_qa_town_check,
+drt_title_check, drt_title_layout, drt_lobby_tag stay native calls; the labels' native refresh split out
+as drt_title_labels_native for the check). Labels: 20,000 cases vs extracted C++, 0 differ; in the game
+DRT_CHECK_PARTY compares the JS labels with the native refresh: 43 checks, 0 differ. Bench: portraits
+drawn, bots added by card click and removed by REMOVE BOT, guest pick, run 3/3; with
+DRTC_TEST_KILL_GUEST / KILL_HOST / RESTART three full restart cycles in 150 s (end of run back at the
+title, "Restarting the run." 1.5 s later, a new run), no failures.
+Left native in party_game.h: the rare library ops (5/6), Steam friends / invites (16, 17, 24,
+pump_invite / register_invites), the QA words.
+**Step 17: progression.h is JS** (frida/src/modules/progression.js; C++: preview_busy / clear_preview /
+preview_join / preview_tick / preview_matches / finish_join / publish_shop / progression_tick /
+shared_progress / progress_action / warning_label forward to js_progress (drt_progress_claim); helpers
+drt_progress (mission character / epoch / active, VersionText, pack fingerprint), drt_start_join (the
+Steam JoinLobby + pending_call part), drt_show_invite_status, drt_receive_rare). party-words.js sends ops
+>= 35 and label 6 straight to it. Shop codec: 40,000 cases vs extracted C++, 0 differ. Bench: host raises
+perk-healthcare to 5 before its lobby; the guest "Checking lobby upgrades", gets the warning, dr-consent,
+"Upgrades: merging the host's higher levels (0:1->5)" (new log line), joins. In a run the host reads the
+29 counters twice a second; a kill delta and an achievement (op 42) reached the guest (sent 2 /
+received 2). Not on the bench: the rare reward when a survivor leaves with a rare (extract_survivor,
+op 39), run end ops 47-50 (same code shape; ReturnLobby was tested through run-ui in step 9).
+**Step 18: QA tests under Frida; title_check.h stays native.** Launch Online.ps1 -SmokeTest/-TitleTest
+-Frida <dir> (runner pid file; launcher stops game and runner). Bug found: JS started the core on the
+first frame, after the bridge's QA script ran ("dr-qa-seats not found"); host.js now starts it in the
+bridge's dr_online_start call (Interceptor.attach; first frame only as fallback). On the installed _frida
+copy native and Frida stop at the same feature-pack checks (Vehicle capacities / rare portrait, 0 rares);
+without the vehicle and rare lines both pass to "Eight aboard bus" (picker, custom save/load, awards, stack
+balance, four starting survivors). title_check.h is only reachable inside that title test, which can't
+pass here: left native. To install a new DLL in the _frida copy: put it in Online Mod\overlay, update
+overlay-manifest.json's hash, run Setup Online.ps1 (detach, verify, reinstall); a DLL copied straight in
+fails the receipt check ("Installed game content changed").
+**Step 19: crew_game.h is JS** (frida/src/modules/crew.js: read_crew / publish_crew / receive_crew;
+crew_body stays native. C++: forwards to mission::js_crew (drt_crew_claim); drt_crew gives next_crew,
+road_names_dirty and CrewEntry's size / offsets (204 bytes; look 13, stats 161, weapons 174, stacks 180,
+carried 186); drt_peer_last_crew, drt_read_crew_native (for the check), drt_pet_valid). Guest check vs
+extracted receive_crew: 30,000 entries, 0 differ. DRT_CHECK_CREW=<frames> (host) compares each slot's JS
+and native read: 16 checks, 0 differ (3 filled slots in a run). Bench: 12 slots sent, 12 received; the
+panel test (DRTC_TEST_PANEL) swaps with the host as before. New switch DRT_NATIVE_MODULES=<names> (host.js)
+leaves modules out (not even made) so the core keeps its native code: A/B for leaf modules; the panel
+test passes both ways.
+**Step 20: rare_library.h is JS** (frida/src/modules/rare-library.js: may_copy_pick, library_size,
+library_character, and party_game.h receive_rare; the online-rares-v1.dat file read / written in JS under
+the same named mutex, temp file + MoveFileEx). C++: forwards to js_rare (drt_rare_claim); the native ones
+stay as *_native (drt_library_size_native, drt_library_character_native, drt_may_copy_pick_native) for
+DRT_CHECK_RARE=<frames>. PartyWords answers library ops 5 / 6 and label 3 itself. Parity vs
+rare_library.h compiled as is: 4,000 generated files + collections, 49,833 answers, 0 differ. Bench:
+DRTC_TEST_RARE_SAVE=<n> (TEST ONLY) saves test rares through JS (a duplicate not added: 2 entries, 422
+bytes); the native reader takes JS's file (library 2, 0 differ); picking library entry 1 into seat 0
+works (may copy: true both ways); ~1 ms a frame online work.
+**Step 21: the host's mission send is JS** (frida/src/modules/mission-send.js; mission_game.h collect /
+publish / end_view and the Appearance / Resident looks; the rest of mission_game.h stays native: entering /
+leaving, the guest's receive / input / car menu, the hooks, drawing). C++: mission_tick calls js_send.send
+after its 100 ms check (drt_mission_send_claim); publish's frame / tile building split out as frame_native
+(publish uses it, unchanged behaviour); collect(false) skips the Resident sends; exports drt_mission (state
++ wire sizes), drt_mission_peer (has_view, mission_epoch), drt_mission_collect_native,
+drt_mission_frame_native. JS reads the thing pool in one read and each tile row in one read: 0x47d730 is
+arithmetic (room record 0x86dbc0 + room*0x34: tiles +4, width +8, height +0xc; tile 0x110 bytes), no
+native call per tile. Node: 26 wire offsets + 200,000 coordinates vs C++, 0 differ. Bench (a location,
+autoplay): DRT_CHECK_MISSION=180 compares actors + each seat's frame and 63 rows with native: every check
+0 differ (41-45 actors, 4 views, 3,148 tile layers); 63 rows on the keyframe then only changes; the
+guest draws the location and its own car menu from them. ~0.7 ms a send (10 a second); online work
+~0.9 ms a frame (with the check) vs ~0.65 with DRT_NATIVE_MODULES=MissionSend.
+**Step 22: mission_receive and seat_tick are JS** (frida/src/modules/mission-receive.js). The host takes a
+guest's MissionInput (checked, then a switch / weapon step / kept input), sends LivingSeats when they
+change, reads the roster and sends it between locations; the guest takes LivingSeats, Resident,
+Appearance, CrewEntry, MissionEnd and the frame / tile rows / actors. The replica (mission_wire.h Receiver)
+stays native, as do its checks: JS calls drt_replica(op, body) / drt_replica_header. Panel packets go to
+drt_panel_receive. New exports: drt_mission_receive_claim, drt_mission_more, drt_replica*,
+drt_refresh_road_roster, drt_mission_cycle_survivor / _weapon, drt_alive_on_team, drt_mission_read_team /
+_assign_living, drt_panel_state, drt_input_features, drt_peer_set_input, drt_peer_last_living,
+drt_valid_input, drt_receive_crew. Node: 300,000 inputs (26,522 valid) vs valid_input, read / written
+back, 11 type ids: 0 differ. Bench (location, guest walking and swinging, DRTC_TEST_KILL_GUEST=25000): the
+guest took 63 rows + frames + actors + looks + NPC looks + the end, 0 refused; the host applied the
+guest's inputs; after the kill LivingSeats went out and the guest watched the host's survivor, then the
+leave vote; host online work 0.3-0.5 ms a frame.
+**Step 23: mission_tick is JS** (frida/src/modules/mission-tick.js): the weapon wheel / mouse buttons, the
+host entering (new epoch, reconcile_team) and leaving a location (each guest's view ended, the panel reset),
+the panel / world mirror calls, the vehicle log, the test switches (KILL_GUEST / KILL_HOST / SAY /
+CAR_PICK / GUEST_WALK / GUEST_MELEE), the 100 ms send; the guest's state switch, controls every 16 ms and
+its own car menu (written into the native car_menu the drawing reads; labels are JS strings kept alive).
+C++: mission_tick forwards (drt_mission_tick_claim); the send split out as mission_send_native (drt_mission_send:
+JS's or native); exports drt_mouse(op), drt_mission_control, drt_cycle_weapon_actor, drt_panel_op(op),
+drt_world_host, drt_world_guest_things, drt_reconcile_team, drt_pointer_angle, drt_replica_hero,
+drt_mission_end_view, drt_mission_tick_state (car_menu layout, mission_car, follow_skips, guest_state).
+Fixed on the way: a guest's packets go through sendHost (drt_send_peer is the host's only: the first run
+left the lobby on the first input). Node: 512 car menus + 200,000 floats (car speed check, stick) vs C++,
+0 differ. Bench: the guest's car menu picked GET OUT ("P2 car menu: car-get-out", "P2 left the vehicle"),
+the guest walked and swung (~38 inputs a second applied), DRT_CHECK_MISSION 14 checks 0 differ (136
+actors); with KILL_GUEST the living seats changed and the guest watched. Online work: host ~1.2 ms a frame
+(with the check, 136 actors), guest ~0.55 ms.
+**Step 24: world_mirror.h measured, kept native.** A Frida script attached to the host in a location
+(V8) timed the mirror's work on the real tables: reading things + characters + tiles (40x20 map, ~220k
+words) 0.15 ms, a word-by-word diff of them 0.64 ms (~3 ns a word), the particle ring scan 0.09 ms. The
+host diffs every unit 30 times a second and a map can be 65,535 tiles (4.4M words): up to ~13 ms a send in
+JS, against well under 1 ms native; a native diff per unit would be thousands of calls a send; the guest
+copies whole tables on each update and moves every thing each frame. So it stays native, like the per-actor
+hooks and light::apply. (Measuring script: attach, read the tables 30 times 33 ms apart, diff; not kept.)
+Next: the rest of the core (order in frida/README.md).
+**Step 25: production loading, no dev runner** (the owner chose it 2026-12-06). dr_online.dll loads a Frida
+Gadget from its own folder at the bridge's first dr_online_start: `drt-gadget.dll` (frida-gadget-17.15.0-
+windows-x86.dll renamed, not in Git) + `drt-gadget.config` (script `drt-online.js` = frida/dist/index.js,
+runtime v8). Handshake: the core sets drt_gadget_pending() while LoadLibraryW runs; host.js sees it and hands
+over a start callback (drt_set_js_start) instead of hooking the bridge; the core waits up to 10 s, then calls
+it on the main thread. No Gadget / it fails / the script throws: the core logs why and runs natively (tested:
+a throwing script -> "did not start within 10 s; native online code runs"). spawn.py sets DRT_NO_GADGET.
+The exe is unchanged (no import patch: dr2c-mod-loader's patch-pc-gadget-import has loader-lock trouble).
+save_dir is set before the Gadget so its line reaches online.log. Packaging: `tools/package.py <version>
+--frida <gadget.dll>` adds the three files to the overlay and the manifest; Sync Online.ps1 copies them into
+the game (GameCache and the in-place install, both via the -Runtime inventory). Bench: `two_copies.ps1 -Gadget
+<gadget.dll>` (without it the files are removed). Tested: bench, two copies, "script ready in 62 ms", all 22
+JS modules, 2,921 mission checks 0 differ; DeathRoadToCanada_frida installed with Setup Online.ps1 from the
+package and launched the Steam way (prog.exe = steam entry): Gadget in 63 ms, real Steam ready. Release
+size: the Gadget adds ~19.8 MB. Not yet: a real two-PC game on this build.
+
+**2026-11-30 evening: v1.0.0 RELEASED** (github.com/SicksSens3/death-road-together/releases/tag/v1.0.0):
+Online-Mod.zip, install.ps1, Install-Death-Road-Together.cmd (the one download: it fetches install.ps1 from
+the newest release). Tested against real GitHub: the .cmd alone installed 1.0.0 on the owner's PC
+(checksum OK, setup verified); an older copy saw v1.0.0 and showed the pulsing NEW UPDATE button.
+Next releases: bump the version in `tools/package.py <version>`, `gh release create vX.Y.Z` with the same
+three files (asset names without spaces). Owner's PC is on 1.0.0.
+**1.1.0 released 2026-11-30** (protocol 20: guests draw the host's real world, particles, labels, clock,
+faster controls; zip sha256 64d966ff...; test-installed into install_test first). Owner's PC: still 1.0.0
+(NEW UPDATE will offer 1.1.0).
+**1.2.0 released 2026-11-30** (protocol 21: per-player car menu, personal leaving, get in with use, guests
+see the host's camera in the car, RESTART RUN, smoothing, clock; zip sha256 6b9deb06...; test-installed into
+install_test first). Owner's PC: 1.0.0 (NEW UPDATE offers 1.2.0).
+**1.3.0 released 2026-12-01** (protocol 22: moki's complete particle frames, version label, bots in buddy
+seats, GAME MODE, ready-up starts (the host then confirms the game's own New Game / slot / START: a scripted
+start, cyoa{ start-the-actual-game-here }, made the invite screen's buttons fire every half second), the bot
+seat fix for guests). Not yet verified: the picked mode preselected on the setup screen, bots fighting in a
+location, a guest's GET OUT from their car menu. The update check now logs why it found nothing (a release
+is briefly incomplete right after publishing).
+
+Guest view, round 2 (after 1.0.0, on main, not released yet):
+- (particles / blood on guests, protocol 19, are already in 1.0.0)
+- white blob = an NPC inside the car: things inside vehicles / invisible / unseen aren't streamed any more
+  (players' survivors always are); NPC looks are resent every 3 s; a look not yet known isn't drawn.
+- Still open on the guest's view: a lamp's light glow drawn as a solid grey circle; the EXIT sign; some
+  items (a blue pickup) missing; dead zombies' poses (unconfirmed). Probes: DRTC_TEST_THINGS=1 (host: things
+  near P1 with type/sprite/itemtype/action icons), DRTC_TEST_NEAR_LOG=1 (guest: streamed actors near its
+  survivor), DRTC_TEST_PARTICLES=1. Locations are random per run, so a probe run may not show the case.
+
+**2026-11-30 (afternoon), done and tested on the bench (screenshots shown to the owner):**
+- Inviting: INVITE FRIENDS -> INVITE (Steam overlay; friends who join a private lobby are admitted),
+  COPY FRIEND CODE / REFRESH FRIEND CODE (DRT-<lobby base36>-<secret>; the joiner's secret goes in its lobby
+  member data "drt-code", the host admits matching members; the lobby becomes Invisible = joinable by ID),
+  JOIN WITH FRIEND CODE (JOIN A FRIEND, multiplayer settings). src/online/invite_code.h; party actions 70-73.
+- Each lobby card shows its player's vote tag; faded until READY UP (4th button in the lobby row) makes it
+  solid. Everyone ready (2+): 5 s countdown on every screen, then the host's game goes on as START GAME
+  (enter_run). src/online/ready_up.h, protocol 18 (ReadyUp guest->host, ReadyState host->guests).
+- NEW UPDATE: its own pulsing (blue<->gold) button in the title's bottom-right corner, in no menu.
+- install.ps1 / "Install Death Road Together.cmd": one-click install and update (tested: old -> new, update).
+- Next: guest blood/decals (particles, notes below), item labels and the EXIT sign on the guest's view;
+  then the two-PC test; then the first release (the installer needs one).
+
+**2026-11-30: the guest draws the host's real world (protocol 20, src/online/world_mirror.h).** The host
+sends its THING table (0x9632e0), characters ([0x4d1424]) and maps/tiles (0x86dbc0) as word diffs
+(Type::World, reliable, 12 KB per 50 ms budget, a cursor carries on; pauses while >48 KB is queued). The
+guest keeps copies, writes them into its own game when changed, and calls the game's own world draw
+(0x44bc20) with the current map (0x9d6294) and camera (0xa10340/44) on its own survivor. Script handler
+fields are cleared, map tileset pointers must be in the game image, unknown thing kinds dropped, invalid
+looks blanked. Bench: the guest's screen matches the host's (EXIT sign, items, bodies, blood, cars,
+lighting) outside and inside; ~116 KB/s. DRTC_TEST_NO_WORLD=1 goes back to the old sketch renderer.
+Particles (same module, TagParticle): the host sends each new ring slot once (slot key = index + frame
+made); the guest copies it into its own ring and runs the game's particle update (0x41f140) each frame.
+Handlers: +0xd4 / +0xd8 only from the game's own list (every address the code stores there), +0xb4/+0xd0
+must be 0. Floating text is a particle (draw 0x44a520) pointing into the text ring 0x7ccd80 (8 KB,
+0x44e030), mirrored as TagText before the particles. Bench: blood bursts and hit splashes match
+pixel for pixel; ~60 particles/s (2000/s in rain), none dropped. Speech text confirmed (same words, same
+place). A survivor inside a vehicle: its own map byte goes stale, so the guest's camera and room come from
+the vehicle (.inside_id). DRTC_TEST_SAY=text: the host's survivor says it every 4 s (tests).
+Round 3 fixes: particles that die on the host die on the guest too (TagKill); one born and gone
+within a send (a label redrawn every frame, like "2 / 2 INSIDE CAR") still goes but lives 3 frames
+there, so copies don't pile up into a smear; each thing's current label (+0x88) is the guest's own (the
+last label it got for that thing), so older labels don't kill newer ones; the screen fade counters
+(0x9d629c, 0x9d62a4) go along (TagFade); a guest on the road sees the road (lobby, PAUSE ROAD, ROAD
+ROSTER, LEAVE LOBBY), not the main menu or NEW UPDATE. Calling the whole mission draw (0x44c020) on the
+guest is wrong: its tail draws the guest's own title buttons. Test logs: DRTC_TEST_TEXT_LOG (guest live
+texts), DRTC_TEST_STRING_LOG (host: particles pointing at strings outside the text ring: none seen).
+Seen once, not reproduced: a death quip on the host but not the guest.
+Bandwidth: was ~125 KB/s, 85 of it tiles: a tile's +0x84..+0xb0 (12 small decaying floats, ~1e-4, an AI
+scent/noise field, not drawn) changed on ~1300 tiles/s. Not sent now: 25-40 KB/s a guest (things ~17,
+particles 2-12). The host logs a breakdown every 5 s ("world bytes/s", busiest thing/tile words).
+The guest's clock: drawn by us like 0x44c020 does (the host's 0x9e20fc time and its two flags go with
+TagFade; the clock glyphs: digits -0x6d, A 0xce, P 0xcf, L (leaf) 0xd6, space 0xc1, colon 0xcd/0xc1 by
+0x7cba40&0x40; centred at width/2+8, 11; one pass then two additive glow passes at 0.9x and 1.05x).
+Identical to the host's on the bench. (Calling all of 0x44c020 as the mission screen draws the guest's
+cursor and a selection frame: not used.) "2 / 2 INSIDE CAR" on the guest: clean now (confirmed).
+DRTC_TEST_GUEST_WALK=ms walks the guest in a square: its own camera follows it, the exit vote works.
+Responsiveness: the guest's controls go every frame (was every 55 ms; the host gives MissionInput its own
+allowance, 90/s, apart from the 29/s rate), the world 30 times a second (was 20). Bandwidth then: indoors
+~30-45 KB/s; a rainy outdoor stop ~88 KB/s (things 36, rain particles 30, text 4). It wasn't rain: the
+cost was floating text, ~210/s (labels the game makes every frame, 120/s, and other text, 90/s). A label
+(update 0x446e50) now goes only when its text/colour changes or every 8 frames; one replaced by the
+next the same frame needs no kill; on the guest a new label for a thing ends its old one (as the game
+does). Next to cut: thing words +0x74/+0x40 (change every frame; counters?).
+After 1.1.0 (main): AI navigation fields (+0x1f0..+0x1fc) not sent; the guest's own survivor is the
+"followed player" (0x9e20e8[0x9e223c]) while it draws (a try for the exit hint; not yet seen on screen);
+DRTC_TEST_KILL_GUEST=ms (host): the guest's survivor's health to 0: the guest then spectates the host's
+world correctly (tested). Thing kinds dropped on the guest: none seen (logged if any).
+Smoothing (guest): the world comes ~30 times a second, the screen draws 60. Each thing now glides from
+where it was shown to the newest update's place over the time between updates (timed by TagFade, one per
+send; jumps of 48+ px snap); the camera follows the glided survivor. Measured (3 copies, two walking
+guests, one with DRTC_TEST_NO_SMOOTH): the shown position changes on ~196 of 301 frames vs ~104 without,
+i.e. every frame the survivor actually moves (it's stuck on walls a third of the time). Costs ~1/30 s.
+The followed-player change did NOT bring the red EXIT arrow (rail yard, seen again on the host only).
+Guests get out of the car: the game's GET OUT / LET'S BOOGIE menu (car-logic.df car-get-out) acts on
+"player" (the host's survivor) only, so the host now runs "<id> #thing .inside_id@ #thing <id> #thing .leave"
+when a guest in a vehicle presses any action button (tested: "P2 got out", 1 / 2 INSIDE CAR). In a car
+the guest's camera stays on its survivor's own place (as the host's does); only the room is the car's.
+Left: as the car drives in, the guest shows the car on black for a moment.
+Protocol 21 (main, not released): the car's mini menu (minimenu.df, car-logic.df) is everyone's: a guest
+in the car navigates it (up/down) and picks (any action) with player swapped to its survivor ("player" =
+the followed-player slot 0x9e20e8[0x9e223c], mission_game.h as_player); helper words dr-car-nav /
+dr-car-act guard menucount/menuticks, so nothing happens before the car has stopped (no getting out
+early). A guest pressing use within 40 px of the location's car gets in ("mission.vehicle@ cyoa-car" as
+that guest). In the car, the guest's camera is the host's camera (0xa10340, now in TagFade, 29 bytes).
+The world draw runs as the mission screen (particle layer -1 goes at the camera only then). NOT YET SEEN
+in a car location on the bench (two runs were indoor); the owner tests it as the guest.
+The arrival fade on the host (black) isn't the guest's: a screen transition (0xa11050/0xa11054,
+drawn by 0x44c790 in the main loop), not mirrored yet.
+Everyone dead: the host's game-over (0x4d13f0) has RESTART RUN above QUIT TO MAIN MENU (an action button
+placed from the QUIT button's geometry: +16/+20 place, +0x20/+0x24 size). RESTART RUN: back to the lobby
+(quit-to-title), 1.5 s later enter_run, 0.8 s later "cyoa{ start-the-actual-game-here }" (same save slot,
+past New Game / slot). Guests' game-over panel: "Everyone is down. The host can restart the run or end it."
+and LEAVE THE PARTY (op 74: only them; they no longer send the whole party back). Tested twice in a row on
+the bench (DRTC_TEST_KILL_GUEST / DRTC_TEST_KILL_HOST / DRTC_TEST_RESTART): the new run starts for both and
+the guest gets the new world. One dead player spectates (tested before). Bench note: two_copies copies only
+the DLL; after changing overlay scripts, sync the test "Online Mod" from target/online/stage (package.py).
+Car menu, per player (replaces the shared one): the host keeps the game's own menu; each guest in the car
+has its own (drawn at the bottom like the game's: " ITEM "), items as car-menu-setup builds them
+(LET'S BOOGIE while arriving / until the guest has been out once, START THE CAR or FLOOR IT!, HONK, GET
+OUT), only while |car vel.x| <= 1 (not during the drive-in). A pick goes as MenuCommand CarMenu (target =
+word: car-get-out / car-start / car-go / car-honk) and runs on the host as that guest (as_player). Leaving
+is personal: tested, the host leaving left the guest in the car ("P1 left the vehicle", no P2 line). The
+follower logic (0x4694a0, a follower gets in/out with its leader) is skipped for players' survivors
+(follow_car_stub; it never fired for them anyway: 0 skips) so only bots follow. Tested: a guest's pick
+runs ("P2 car menu: car-go"). GET OUT by a guest not seen on the bench (five runs without a car stop).
+Test switches: DRTC_TEST_CAR_PICK=ms (guest picks GET OUT), host log "Pn is in / left the vehicle".
+Small gaps left: the red EXIT arrow (not in 0x44bc20; not 0x475770 = UI dialogs; maybe 0x44bbe0's
+struct at 0x7cc320: no, a UI control; not the layer -3 pass 0x44c790 either: a screen transition); a faint figure outside the room drawn on the host only.
+Missing on the guest (the HUD layer, 0x44c020 after the world draw): the red EXIT arrow pointing the way
+out, "2 / 2 INSIDE CAR", LET'S BOOGIE, the clock.
+Next: the guest's HUD; drop the old tile-row stream once this has been on a real
+two-PC test; cut bandwidth (send rate, skip far rooms). Bench windows now go on the secondary monitor.
+
+**2026-11-30: the merged online version is the new main.** The old Death Road Together code (Rust proxy
+SDL2.dll, lockstep, our host-authoritative rebuild, the old installer and guide) is kept privately in
+github.com/SicksSens3/death-road-together-legacy (main = the old main, tag `legacy-final`; it also has the
+merge-the online base branch). In this repo the merged project now sits at the root: what the notes below call
+`online/src`, `online/tools`, `online/tests` is now `src`, `tools`, `tests`. Note: the root .gitignore is a
+whitelist (the online base's): new files must be added to it or they are silently not committed.
+
+
+## The merge with the online base (branch merge-the online base, started 2026-11-30)
+
+The owner chose to merge, with the online base's OK: his mod is the base, our best parts go into it. His tree is
+under `online/` (his LICENSE kept). Build: `online/tools/build_dll.sh` (Zig 0.14.1 in ~/tools, Steamworks
+headers rlabrecque/SteamworksSDK@df2baab in ~/tools/steamworks) -> `target/online/dr_online.dll`; it runs
+his protocol tests first.
+
+**Tested on the owner's PC (2026-11-30), in test copies only (the online base_test/, fresh profiles):**
+- His launcher accepts the owner's game (same prog.exe as his: sha256 aba4ff1b...; one script, UVULA.df, is
+  newer in his build and doesn't block it). His DLL builds from source with our toolchain.
+- His smoke test: the online parts pass (native callbacks bound, pack ID); it stops at "Vehicle capacities"
+  (his vehicle-seats feature). His title test stops at a rare-portrait check (his rare feature). Not online.
+- Steam's modern networking on the owner's account: authentication and relay both current (100).
+- His title-screen lobby renders (LEADER 1 + BUDDY 2-4, INVITE FRIENDS, OPEN LOBBY).
+- The merged package (`target/online/DR2C-Online-merged-test.zip`, version 0.4.29+drt.1) installs through
+  his own launcher (manifest hash updated).
+
+**How his works:** host-only simulation; the guest's game has no map loader/AI/RNG and draws what the host
+sends for its seat (tile sprite rows around it + actor records), so rooms and cameras are per player.
+ISteamNetworkingSockets (relay, authenticated) with fixed, validated records; private lobby; invites grant
+access; Steam friends only. Loaded by his patched prog.exe + `r5-bridge.dll` (his feature pack's closed
+runtime, copied as dr_rare_unlocks.dll), which calls dr_online_start/tick/key/stop.
+
+**Night of 2026-11-30, summary (the owner was asleep; nothing published, the Steam install untouched):**
+- Test bench: 2-4 copies on one PC as fake Steam users; autopilot plays from the title into a location.
+- Guest sound and guest lighting (protocols 16-17), the UPDATE button (tested end to end against a local fake release), no
+  hairline gaps in the guest's streamed tiles, the d20 tie-break.
+- Test package: `target/online/Online-Mod.zip` (0.4.29+drt.1, sha256 fb85b847ae...), installs through
+  his launcher. For the two-PC test both players need it (protocol 17).
+- To publish (owner's call): a GitHub release on SicksSens3/death-road-together with that zip as
+  `Online-Mod.zip`; later builds then reach players through UPDATE.
+
+**Merged so far:**
+1. The d20 tie-break: any tie for the most votes -> the host rolls a d20 per tied choice (ties at the top
+   reroll), sends VoteRoll (protocol 15, so everyone needs the merged build), everyone sees our dice
+   animation on the tied buttons (his sprite pipeline). Tests in tests/protocol_test.cpp.
+   `DRTC_TEST_DICE=1` opens his EXTRA menu after 8 s and loops a fake roll-off (for screenshots).
+
+**Test bench (2026-11-30): two to four copies on one PC.** `online/tests/fake_steam` (build.sh) makes a
+test-only steam_api.dll: DRTC_FAKE_STEAM=1..4 gives each copy its own fake Steam user; lobbies in shared
+memory, invites like Steam's, the modern sockets over local UDP (big buffers: Steam's reliable messages
+never drop); all else forwards to the real DLL (steam_api_real.dll). `online/tests/two_copies.ps1`:
+fresh profiles, `-SkipTutorial`, `-Autoplay` (the host votes for choice 1 and goes through panels by
+itself), `-HostEval "ms:words|..."` (`!road`, `!close`, `!pick N` too), `-Shots` screenshots. Test-only
+switches in the DLL: DRTC_TEST_HOST, DRTC_TEST_EVAL, DRTC_TEST_AUTOPLAY, DRTC_TEST_KEEP_FOCUS (a focus
+loss pauses the game: side-by-side windows), DRTC_TEST_DICE.
+- Results: lobby + invite + upgrade check + join; the trip starts for both; road events and votes show
+  on both (the host's paint mark on the guest's screen); both enter the location (screen 0x4d1400).
+- Run: `-Seconds 140 -SkipTutorial -Autoplay -HostEval "14000:0 saveslot! cyoa{ start-the-actual-game-here }"`
+- Native finds: screen 0x4d14fc = pre-mission gear check (`to-pre-mission`), 0x4d1400 = mission,
+  0x4d1344 = event menu, 0x4d14ec = road popups (0x87b164: 0x4b4420 pause, 0x4b4640, 0x4b4530).
+- **Guest view gaps seen (his README's "effects parity"), side by side with the host:** no lighting
+  (the room's night tint / light cone), no blood or decals, no item labels ("Metal Pipe"), no EXIT sign;
+  thin horizontal lines between streamed tile rows; a white dot (a missing sprite?). Actors track.
+
+**Next, in order:**
+2. Guest view parity: lighting, decals, labels (the bench shows them side by side).
+   - LIGHTING: WORKS (2026-11-30, src/online/light_sync.h, protocol 17 `Light`): the host sends the block
+     0x9d62b0..0x9d6360 when it changes (<= 4/s); the guest copies it, puts the light centre (0xa10340/44)
+     on its own survivor and lights each streamed tile and prop with the game's 0x44acb0(x, y) (light at a
+     point times the draw colour) and 0x449c70 (time-of-day tint). Bench: the guest's room now has the
+     host's tone and falloff. Per tile, so the gradient is blockier than the host's (per-vertex later).
+     light_mode (0x9d62cc) only marks the special dark events; normal lighting runs at mode 0.
+     Debug: DRTC_TEST_LIGHT_LOG=1 logs the guest's light state every 5 s.
+   - Decals/blood (next): particles are a ring of 1024 at 0x6e3de0, 0xe8 bytes each (struct 6 fields:
+     +0x14 pos, +0x20 vel, +0x2c accel, +0x38 angle, +0x40 scale, +0x60 draw order, +0x70 frames,
+     +0x84 colour, +0xc8/+0xcc fades, +0xe4 layer; +0xd4 nonzero = in use); the next index at 0x6e3dd0
+     (allocation around 0x41efc0; 0x41ed60 compares draw order). Plan like sound: the host sends each new
+     particle's starting state; the guest puts it in its own ring and runs the game's particle update and
+     draw inside its replica render (find those functions and the camera globals they use).
+   - Lighting findings: scripts set it with light_mode! (0x9d62cc), gloom_lighting! (radius, float
+     0x9d62c0), 0x9d62b0 (another float), tint_near!/tint_far! (0x499490/0x4994d0 -> 0x46fd70: stores the
+     new RGB and keeps the previous one for a fade), tint_tile_near!/far!, tint_thing_near!/far!; the whole
+     block is 0x9d62b0..0x9d6360 (lighting.df: dbright, scarydark, toodark...). The mission renderer reads
+     it around 0x449b60-0x44a490 (per tile/thing tint by distance). Plan: the host sends the block (176
+     bytes) when it changes; the guest tints each streamed tile/actor by its distance from its own
+     survivor the same way (needs the exact formula from 0x449b..).
+   - FIXED: hairline gaps between streamed tile rows (fractional scale: each tile now spans exactly from
+     its whole-pixel edge to the next, mission_game.h render()).
+   - Open: faint grey lines along some building/sidewalk tile edges on the guest only (outdoor maps).
+     `DRTC_TEST_SKIP_LAYERS=<bitmask>` skips streamed tile layers on a guest (layer 4 = top overlay,
+     e.g. fences); `-Env "2:NAME=value;3:..."` sets variables per copy. Locations are random per run.
+   - A 4-player session (-Players 4) on one PC works: all three guests join and enter the location.
+3. Two-PC test of the merged build (the owner + Ryan or the online base), both on 0.4.29+drt.1.
+4. DONE (2026-11-30): the UPDATE button (src/online/update.h, "Online Mod/Update Online.ps1").
+   - At start a background WinHTTP check of GitHub's latest release (SicksSens3/death-road-together):
+     needs an asset named `Online-Mod.zip` with GitHub's `digest` (sha256). Newer than
+     overlay-manifest.json's "version" (digit groups compared) -> UPDATE in the title's action row
+     (outside a lobby). Click -> Update Online.ps1 (hidden PowerShell, leaves the game's job) + SDL_QUIT
+     (at the title the game quits at once). The script waits, downloads, checks SHA-256, installs the
+     mod files (keeps config/*.ini, Profile, GameCache, backups, install record), reruns Setup Online.ps1
+     and starts steam://rungameid/252610. Failures: update.log + a message box.
+   - Releases: `python online/tools/package.py <version>` -> target/online/Online-Mod.zip; tag e.g.
+     `online-0.4.29-drt.2`. NOT PUBLISHED YET (the owner decides).
+   - Tested end to end with a local fake release (DRTC_UPDATE_API=http://127.0.0.1:8765/latest.json,
+     DRTC_UPDATE_NO_RESTART=1, test command `!update`): 0.4.29+drt.1 -> drt.2 installed.
+   - Lesson: PowerShell started with DETACHED_PROCESS never ran; CREATE_NO_WINDOW works.
+5. Guest sound: WORKS (2026-11-30, src/online/sound_sync.h, protocol 16 `Sound`). Voices: array 0x6a8180,
+   0xa8 each, count at 0x4d1050; +0 generator (0 = free), +0xc start frame, +0x14 priority, +0x18 = -1
+   releases; 0x4090b0(generator, priority) starts one (0x408e10 picks the slot). The host sends each new
+   voice (slot, generator, bytes 0x10..0xa8, after the script set them; max 60/s) and each release/end;
+   the guest starts it with 0x4090b0 (its own fresh playback state) and releases it with the host's.
+   Only the 26 synth generators (0x4aa000-0x4af000, from every 0x4090b0 call site) are accepted.
+   Sound counts in the guests' world budget (the ~29/s limiter for other messages disconnected them).
+   Bench: host sent 1160, guest played 1159, no disconnect. Not done: volume by the guest's own distance;
+   sampled sounds (generators 0x404310, 0x4047d0, 0x446150, 0x4bb300 are left out). Listen in a real test.
+   Old notes: effects are synthesized "voices" (fields .voice.pitch/.duty/.vol/.flo/
+   .fhi/.q/.k/.ex; struct 3 in docs/re/struct_fields.txt), built by `sfx{ <preset> ... }` in the scripts
+   (presets: crunch, zombie, bite, glass, thump, ...); only music uses SDL_mixer. Plan: find the native
+   that starts a voice, capture each new voice's parameters on the host, send them, start the same voice
+   on the guests (muting the guest's own sim sounds). (His README: guest audio missing, a repeating ring in Zombo Town): the host sends play-sound
+   records, the guest plays them and mutes its own.
+6. Packaging: his GameCache copy + patched exe + closed bridge, or our SDL2.dll proxy calling his DLL on the
+   stock game (no closed parts). Decide with the online base.
+Our own lockstep/host-authoritative code (src/) stays as reference.
+
+## The direction now: host-authoritative, like the online base (the owner decided 2026-11-29)
+
+**One PC (the host) runs the real game. The guests' games become screens and controllers:**
+- they show the room around their own survivor;
+- they send their inputs to the host;
+- they keep their own menus and settings.
+
+This is what allows separate rooms and cameras, per-player menus, and no lockstep desyncs. Lockstep (everything below) stays in the repo as the fallback and test harness.
+
+**Plan, in order:**
+1. **Read the world on the host: DONE (2026-11-29).**
+   - THINGs live at `0x9632e0 + id * 0x304` (ids 1-599; `.id` u16 @0 is nonzero when in use, `.typeid` @2 (1 = a person), `.mapid` @4 = room/map, `.pos` f32 @0x2c).
+   - `dump_things = 1` logs them. In a bot run: 77 in use over maps 0-5; the two survivors (#1, #2, type 1) walked across map 0 and then entered map 5 (a building).
+   - Below: the original notes for this step.
+   - The native struct field table has been extracted into `docs/re/struct_fields.txt` (from the `0x490020(name, offset, type, struct)` calls). THING = struct 1: `.pos` at 0x2c, `.vel` 0x38, `.angle` 0x44, `.spriteid` 0xd8, `.roomid`, `.aim_angle` 0x164, `.hitpoints` 0x254, and so on.
+   - To find next: where the THING array lives, and its count (the scripts' `things`, `things-in-xyrad`); then the camera, rooms and the map.
+2. **Snapshots: first test PASSED (2026-11-29).** `mirror.rs`: the host sends every thing in use (id, map, pos, vel, angle; 31 bytes each, 40 per UDP packet) every 6 frames; the guest overwrites its own.
+   - Test: two local copies, identical until frame 2400, then the guest's bots re-seed (`bot_reseed = 2400:999`). Without snapshots the guest's survivors drifted by 50-300 px. With snapshots they stayed within 1 px of the host's (44,737 updates, 0 missing).
+   - Not tested yet: things created or removed on one side only (here both worlds still had the same things); the guest's own AI fighting the snapshots between updates; different maps.
+   - Next: send thing creation/removal (full records for new ids; clear ids the host no longer has), then switch off the guest's own simulation of things (AI and spawning).
+   - The original note for this step: **Snapshots.** Host to guest at about 10 per second (the online base's rate): the things in the guest's room (id, position, sprite, angle, animation), plus the guest survivor's state.
+2b. **The whole thing table, created and removed things included: PASSED (2026-11-29).** `mirror.rs` v2:
+   - the host sends all 599 slots as word changes every 2 frames, plus 20 full slots per send in rotation (everything refreshed each second, so lost packets heal); about 35 KB/s;
+   - the guest keeps the host's table (the "shadow") and writes it over its own every frame, so its own AI and spawning can't drift;
+   - two words are pointers into each game's own memory: `.cyoa` (0x94) and `.events` (0x98) (found by diffing two identical runs' tables). Copying them crashed the guest (the game shows a crash as "DEATH ERROR: RISKY CODE"; it's SIGSEGV). The guest keeps its own (or 0 for a thing it doesn't have);
+   - test: the guest's bots re-seeded at frame 2400; table hashes matched at 60 of 60 checks over 60 s, no crash, survivors within 1 px, same picture on both screens;
+   - `probe::install_crash_log()` logs any access violation (where, registers, code on the stack); run_test.ps1 now saves each copy's console to `runs/<run>.out`.
+   - Still open: the game's other state (event menus, party, inventory, car, the map itself) isn't mirrored; the guest still runs its own sim for a frame between overwrites (things it spawns flash for a frame).
+2c. **Guest input: WORKS (2026-11-29).** The guest sends its player's pad (`mirror_me`, default 1 = P2) every frame; the host's input stream uses it for that player instead of anything else (`mirror::input`). Test: 2,037 pads received in 34 s, the host applied the guest's sticks and buttons ~4 frames later; tables still matched at every check.
+2d. **Over the session's connection, with a switch: WORKS (2026-11-29).** `mirror = on` with net (UDP or Steam): mirror packets ride the session (net.rs `MIRROR` = 3); the host announces a switch frame with its inputs (a u32 after the entries); from it lockstep stops waiting and the desync check stops, the host's table is copied, the guest's pad plays its player. Test (net = udp, two copies, switch at 2404): 39 of 39 table checks match, survivors at the same spots.
+   - Problem seen: the guest's own game still opens event menus from its own sim ("EXITING ZOMBO TOWN"), and the lockstep vote then waits there. Events must come from the host only (step 5).
+
+**The owner's flow (2026-11-29), replaces "lockstep through the menus":**
+- everyone starts the game normally; the title screen has our lobby (the online base-style slots, INVITE, and the UPDATE button like the lobby window has); the title's background is interactive (clicking the logo changes car and location; random zombies get run over);
+- the host hits play, or invites someone into a slot; each player picks their own character;
+- menus are never synced (each player's own); only in-game event votes are shared, shown as tags (no cursors).
+- So the guest must load the host's run without lockstep: send the host's starting state (seed, characters) and have the guest start the same run, then mirror. Open question: the map. Find where the level's tiles live and mirror them, or seed the guest's level generation with the host's RNG state at each new location.
+2e. **The level (maps and tiles): WORKS (2026-11-29).** `level.rs`. Maps: table at 0x86dbc0 (0x34 each, 8 used; current index 0x86dba4, its address at 0x4d14b0): +0 tileset (static), +4 tiles (heap), +8 w, +0xc h, then tile size 16x16, scale, pixel size. A tile is 0x110 bytes (struct 4), (x, y) at tiles + (y*w + x)*0x110. Pick a map: 0x47d2e0(k) (returns the old index); resize the picked one: 0x47d380(w, h) (frees, allocates, clears). Two identical runs differ only in the +4 pointer (no tile had script handles).
+   - The host sends headers every send and tile word changes, plus each map's tiles in full over ~2 s; the guest sizes its maps with the game's own resize and writes the host's tiles every frame. Everything together: ~104 KB/s.
+   - Test: the guest's map 0 wrecked on purpose (5x5, cleared) after the switch; 2 s later it was 46x22 again; level hashes matched at every check after that (27 of 29; the two misses are before the rebuild); no crash.
+   - Seen: each game shows its own menus (host in its pause screen, guest elsewhere) - good. But the guest's own sim still opens events (it sees the same triggers as the host, with the host's positions), and its picks would act locally (e.g. "go back to the title screen").
+   - The owner's start flow: everyone picks or tweaks their own character, readies up; when all are ready a 5 s countdown (game font, middle of the screen) starts the run. Ready-up is the method for everything shared (event votes already are).
+3. **Events: WORK (2026-11-29).** The host runs the vote with every player's pad (guests' over the network) and sends it every send ('V': cursors, locks, dice, winner, its picks) plus the open event's content ('E': title, text at 0x9614bc, choice labels at the start of each 0x70 slot at 0x962864). A guest's own event menu never gets its pads; when the host picks, the guest's menu picks the same (logged "picked choice N ... as the host did"). When the guest's game didn't open the event (e.g. the host's player triggered it), the guest draws it itself in the game's layout (title bar, text box, blue buttons in the bottom 41 px) with the spray tags on it. Tests: `vote_force_overlay = 1` (draw ours even over the game's), `dump_after = frames` (pictures after our drawing).
+   - Not yet: an event the guest's game opens but the host's doesn't (it waits; logged after 10 s). Party state (food, gas, inventory, characters' stats) isn't mirrored yet: the guest's HUD shows its own.
+   - The old plan for this step:  On the guest, its event menu shows but its pick never applies locally: the pick is sent to the host as a vote (vote.rs tags/d20 carry over); the host applies the winner; the guest's menu then takes the host's pick. Hooks: cyoa picked 0x962a44, confirm countdown 0x962a40, cursor 0x962a3c, count 0x96285c, title 0x961460.
+4. **Guest mode.**
+   - The guest's game stops simulating its world (hold its simulation step, or move its things to the snapshot) and draws the host's world around its own survivor.
+   - The guest's own camera follows its survivor (`camera.pos`).
+4. **Guest input.** The guest's pad goes to the host, which applies it to that guest's survivor (the fake controller there).
+5. **Shared events.** The host's event menu is mirrored on the guest with voting (`vote.rs` carries over), and the menus are local.
+
+**Reuse from lockstep:**
+- the Steam lobby and the updater;
+- vote visuals (spray tags, the d20, the blessing);
+- localpad;
+- the fake controllers;
+- the input and widget-table findings (0x6ca300);
+- the cyoa menu addresses.
+
+
+## Owner's request (2026-11-29): the lobby inside the game
+the online base puts the lobby on the game's own title screen: a row of LEADER 1 / BUDDY 2-4 boxes (name + character portrait, "?" when empty) and INVITE FRIENDS / OPEN LOBBY: OFF buttons, above the normal START GAME / CUSTOM CHARACTERS / UNLOCKS / EXTRA / EXIT menu. Copy it: draw ours on the title screen in the game's style (like the vote tags), clickable, instead of the Win32 lobby window before the game.
+
+## First thing next session: the v0.3.5 real test (the owner + Ryan)
+
+The menus "kinda" worked, but the games were not in sync from the start (different characters, menus, locations). The owner could walk, Ryan could melee, but **both controlled the same character**.
+1. **Same character.** With the host as the keyboard player, `f.count = players - 1`, so Ryan became controller 0. The game gives controller 0 to P1 too (P1 = keyboard + first pad). Fix: keep a placeholder fake controller 0 (always neutral) and put Ryan on controller 1, so he's P2.
+2. **Desync from the start.** The likely cause is the host's mouse replay on different window sizes (a fraction of the window -> a different pixel -> a different button or hover). Check both logs for the DESYNC frame. Options: replay only keys (drop the mouse), or send mouse clicks as "button i of the current menu" (widget table 0x6ca300) instead of positions.
+3. **Then Buddy = Player 2 automatically** (see below).
+
+## Where we stopped (end of 2026-11-29, v0.3.5)
+
+- **v0.3.5: the host plays as the game's own keyboard + mouse player (P1).** Keys and the mouse (as a fraction of the window) travel through the input stream and are replayed on every copy. The key fix: every copy gets one identical "focus gained" event at the start; the game ignores keyboard input until its window has focus, and lockstep hides real focus events. Tested with bots: replayed keys move through the menus, and two copies stayed identical. Real mouse use is untested.
+- **Next:** the owner's test results; then own menus part 1 (lobby characters into the CHARMAKE slots via `mod/dr_together.df`, verified to load and run; the installer must add `USES dr_together.df` to boot.df); Buddy = Player 2 automatically.
+
+## Building now: own menus (the owner chose "1 and 2", 2026-11-29)
+
+**1. Character setup in the lobby, per player.** Each player makes their own character (name, perk, trait, look, from their own unlocks), and the host picks the save slot and game mode. At START, the game skips its own character screen.
+- **Our script.** `mod/dr_together.df` is the mod's own script. `boot.df` gets `USES dr_together.df` after `USES boot-end.df` (the installer adds it, the uninstaller removes it). Verified on a test copy: it loads, and `$swrite` writes into the save folder, which in co-op is the session folder the mod controls.
+- **The game's flow.** `select-boot` -> cyoa menus -> `new-gamestart` (`saveslot!`, then `to-gamestart-setup` = the native character screen) -> `start-the-actual-game-here` (`MAIN_EVENT_NEW main-post-event`) -> `game-start-new` -> `start-game1`, which clones `CHARMAKE_LEADER` / `CHARMAKE_BUDDY` savechars (`#savechar-clone`), `.recruit`s them and applies perk and trait.
+- **Plan.**
+  1. The DLL writes `drt_session.df` (all characters as savechar data, plus slot and mode) into the session save folder.
+  2. Our script loads it (`$load-savefile`), fills the CHARMAKE slots, sets Buddy = Player 2, and replaces `main-event-do-select` to start the run directly.
+- **The savechar format** (from a real `custchars.save`): one `save-prop` line per property, `<value> <savechar#> #c .prop!`, e.g. `"Name" 2 #c .name!`, `<seed> 2 #c .seed!` (the look), `"Megabuff" 2 #c .perk!`, `"Warrior" 2 #c .trait!`, then stats (`<v> <stat> 2 #c .stat!`, `.knownstat!`, `.bonus!`), loot and weapons. The custom-character slots go through `slot>savechar#`, and savechar #1 is the one being edited. `char-gen ( chara )` rolls a full random character.
+- **Simplest hook (next):**
+  1. When `drt_session.df` exists, our script runs `CHARMAKE_LEADER #c char-gen` and `CHARMAKE_BUDDY #c char-gen`, then loads the session file, which overrides name/seed/perk/trait per player.
+  2. The game's own character screen then already shows the players' characters, and the host just presses Start (host-only menus).
+  3. Still to find: the native per-character "controlled by Player N" field (strings "Controlled by PLAYER.", "PLAYER 2 INPUT").
+- **Old note:** the savechar format (`game-save-char.df` `#dumpchar`: `.name .seed .perk .trait` stats, voice, weapons, as `save-prop` lines) and how a CHARMAKE slot is filled.
+
+**2. During the run.** Events are voted on (done). The game's own menus are the host's, with a working mouse (needs replayed input to work: see below). A per-player overlay shows your own character's stats.
+
+## Controls in real play (2026-11-29, open)
+
+The owner (host, P1) couldn't move, only press Enter. Ryan (P2) could move, but only after the Buddy slot was switched from AI to "Player 2" by hand.
+
+Findings:
+- **Real key messages work.** Sent to a test copy's window, they're read by `localpad` and land on fake controller 0, and Enter took the copy from the title screen into character creation (pad mode).
+- **Keys injected by the mod are ignored.** With the host as the game's keyboard player (`host_keyboard = 1`), the game never reacted to the injected key events, even on the title screen, although they match the layout the game reads (type, repeat at +13, sym at +20). It's off by default; the cause is unknown.
+- **The game's key map.** `0x40ba60` turns an SDL key code into the game's key number (Enter 8, Space 9, Esc 11, Backspace 12, arrows 2-5, a-z 47-72). Then `0x403c10` sends the key event to the scripts. `dump_keymap = 1` logs the whole map.
+- **Likely cause:** the game's Controls options assign a device to each player ("P1 Controls" ... "P4 Controls", "PLAYER 2 INPUT" at 0x48b83a), and are probably stored in `settings_v5.data` (which the leader now shares). If P1 is set to the keyboard, P1 ignores our fake controller 0.
+  - To do: find the P1-P4 device fields and, in co-op, set player k to controller k (fake pad k).
+  - To do: set Buddy to "Player 2" (and so on) automatically ("Controlled by PLAYER.", CHARMAKE_BUDDY, native).
+- **Possible stuck vote:** "only Enter works" also fits a vote held open. In 0.3.4 there's a hint bar and a 20 s limit. Ryan moving at the same moment suggests a desync, so check both logs.
+
+## Tomorrow (2026-11-30)
+
+**Test with a friend over real Steam (release v0.3.0):**
+1. Both install v0.3.0 with `install.ps1`. Check that it finds the game on its own: it says "Death Road to Canada: <folder>" and "Installed.".
+2. Both start the game from Steam. The lobby opens.
+3. Try all three ways to join: INVITE FRIENDS > SEND INVITE, the friend's Steam list > Join Game, and COPY CODE > JOIN CODE.
+4. The leader presses START. Check that both games boot into the same menu.
+5. Play for 10+ minutes with real keyboards and controllers: move, fight, events, the car.
+6. Afterwards, both send `death_road_together.log`. Look for `DESYNC`, long `waiting for player(s)` lines, and `audio: N underruns`.
+7. Check that perks and traits unlocked by the friend can be picked by the leader.
+8. **Voting.** At an event, both pick, lock with A, and check the spray tags match on both screens. Try a 1-1 tie (the d20 roll-off) and B to unlock.
+9. **The game's menus are host-only.** Save slots and new game: only the leader's controls work there.
+
+**Then build (in this order):**
+1. **Fix whatever the friend test finds.**
+2. **Voting: version 2 done** (spray tags, the game's colors, events only, host-only menus).
+   - Open: map the game's own P1-P4 cursor bubbles. A candidate at 0x7d3d24 (stride 200) was wrong. The bubbles sometimes show at positions that differ from our votes, which could confuse players: consider hiding them during votes, or driving them.
+   - The rest of the original plan: **Voting version 1** (`vote.rs`; native menu addresses are in its header). Next:
+   - an underline in each player's color under their character's name on the game's character cards (the owner's mockup), which needs the native player-to-character mapping;
+   - menus whose choice count doesn't match the buttons shown;
+   - the 16:9 layout assumption.
+
+   The owner's design:
+   - a colored icon per player on their card;
+   - the vote stamps the chosen option in that player's color;
+   - ties roll a d20, using lockstep random numbers.
+
+   First map the native cyoa menu in `prog.exe` (choices, cursor, confirm), then draw an overlay.
+3. **Split up.** The game keeps one shared camera, and each copy draws its own player's view (see "Split-up findings" below).
+4. **In-game co-op menus.** Move the lobby into the game, in the style of the friend's menu.
+5. **Personal unlocks, part 2.** Limit perks and traits to the player who unlocked them; custom characters per player.
+6. **A full game-state checksum** (today only the RNG word is compared).
+
+## Working (tested)
+
+- **Lockstep core.** It covers:
+  - the virtual clock from the first GetTicks call;
+  - audio mixed in frame time on the game loop;
+  - focus events hidden from the game;
+  - real controllers hidden from the game (the mod reads them itself).
+- **Input stream.** Input delay, up to 4 players, and record and replay. A 10-minute two-bot soak was identical in both copies.
+- **Online over UDP.** Two copies, one player each, stayed identical, also with 25% packet loss. A forced desync is caught by both copies.
+- **Steam.** The lobby window (`lobby.rs`) works on a real account. The game boots from the leader's session saves through the `getenv("APPDATA")` hook.
+- **Install.** `install.ps1` installs and uninstalls (tested on a scratch copy).
+
+## Not yet tested
+
+- **Two players over Steam.** Needs a friend on a second PC: invite, join code, start, play, check that `DESYNC` never shows in `death_road_together.log`.
+- **Real keyboard and controller play.** Only tested idle, against a bot.
+- **`install.ps1` auto-detect** on a real Steam install. Tested only with `-GameDir`.
+
+## To do, in order
+
+1. **First friend test** (see above). The release is up (v0.1.0).
+2. **Personal unlocks, part 2.** Part 1 is done in `lobby.rs` (`merge_unlocks`, "DTU" messages, the leader waiting up to 5 s for them): perks and traits are combined across players.
+   - Still the leader's: `cheevos.save` and `custchars.save`.
+   - Wanted: perks, traits and characters stay each player's own, while gameplay and map unlocks come from the leader.
+   - `cheevos.save` holds `cheevo-list` (see `deathforth/cheevos.df`); custom characters are in `game-save-char.df` (`custchars.save`).
+   - Each player's personal part has to be sent to everyone and merged identically on every copy.
+3. **Split up.** A camera per player (deathforth: `camera.pos`, see `car-logic.df`), so players can be in different rooms.
+4. **Voting** for 2 to 4 players. Ties go to a d20 roll-off, using random numbers from the lockstep stream.
+   - The owner's design: a colored icon per player on their card, and the vote stamps the chosen option in that color.
+   - Needs: mapping the native cyoa menu in `prog.exe` (choices, cursor, confirm), then drawing an overlay.
+5. **In-game co-op menus.** The lobby is a Win32 window for now.
+6. **A full game-state checksum.** Today only the RNG word at `0x567f60` is compared, every 60 frames.
+
+## Repo
+
+- **Public:** https://github.com/SicksSens3/death-road-together, branch `main`.
+- **Release v0.2.0 (pre-release, personal unlocks; v0.1.0 before it):** `SDL2.dll`, `install.ps1`, and a zip with `PLAYING.md`.
+- **History** was rewritten to `SicksSens3 <120611523+SicksSens3@users.noreply.github.com>`. This repo's git config uses that identity. Never commit the owner's Gmail address.
+- **Fake Steam two-copy test:**
+  ```
+  run_test.ps1 -LeaderSkipsTutorial -Ini "online = steam`nbot = 1`n..." -PerRun "fake_steam = 1`nlobby_autostart = 2 || fake_steam = 2`njoin = 4201"
+  ```
+- **Split-up findings:** gameplay reads `camera.pos`:
+  - zombies spawn relative to it (`zombies.df` 176-192);
+  - events bound players to the screen around it (`PANCREAS.df` 103-107);
+  - things spawn around `camera.pos.y` (`graveyardcar.df`, `cemetery.df`).
+
+  So the simulation needs one shared camera, and each copy draws from its own player's view (intercept the GL view transform). Where the game keeps players on one screen is still unknown.
