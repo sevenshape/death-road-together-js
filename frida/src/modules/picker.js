@@ -52,18 +52,8 @@ class Picker {
         log.error(`picker ${what} failed`, e);
     }
     bind() {}
-    begin() { this.checkEvery = Number(win.getEnv('DRT_CHECK_PARTY')) || 0; this.frame = 0; }
-    tick() { if (this.checkEvery && ++this.frame % this.checkEvery === 0) this.check(); }
-
-    // DRT_CHECK_PARTY: the two pure questions against the native copies
-    check() {
-        let n = 0; const diffs = [];
-        for (let i = -1; i < 5; i++) {
-            const pairs = [['draft', this.hasDraft(i), this.core.hasRunDraftNative(i) !== 0], ['slot', this.startingSlot(i), this.core.startingSlotNative(i) !== 0]];
-            for (const [what, a, b] of pairs) { n++; if (a !== b) diffs.push(`${what} ${i}: js ${a} native ${b}`); }
-        }
-        log.info(`picker check: ${n} answers, ${diffs.length ? diffs.length + ' differ: ' + diffs.join('; ') : '0 differ'}`);
-    }
+    begin() {}
+    tick() {}
 
     get chars() { return this.core.modules.Characters; }
     get words() { return this.core.modules.PartyWords; }

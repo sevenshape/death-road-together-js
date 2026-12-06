@@ -68,7 +68,6 @@ class OnlineCore {
         this.rulesSettings = null; // set by lobby-rules.js: the vote settings when JS owns them
         this._titleRefs = fn('drt_title_refs', 'void', ['pointer']);
         this.titleClaim = fn('drt_title_claim', 'void', ['pointer']);
-        this.titleLayoutNative = fn('drt_title_layout_native', 'void', []);
         this.readyLabel = fn('drt_ready_label', 'pointer', []);
         this._updateAvailable = fn('drt_update_available', 'int', []);
         this.seatId = fn('drt_seat_id', 'uint64', ['int']);
@@ -111,8 +110,8 @@ class OnlineCore {
         this.characterClaim = fn('drt_character_claim', 'void', ['pointer', 'pointer', 'pointer']);
         this._characters = fn('drt_characters', 'void', ['pointer']);
         this.partyClaim = fn('drt_party_claim', 'void', ['pointer', 'pointer']);
-        this.partyNumberNative = fn('drt_party_number_native', 'int', ['int', 'int']);
-        this.partyLabelNative = fn('drt_party_label_native', 'pointer', ['int', 'int']);
+        this.partySteamNumber = fn('drt_party_steam_number', 'int', ['int', 'int']);
+        this.partySteamLabel = fn('drt_party_steam_label', 'pointer', ['int', 'int']);
         this.persona = fn('drt_persona', 'pointer', ['uint64']);
         this._party = fn('drt_party', 'void', ['pointer']);
         this.pickClaim = fn('drt_pick_claim', 'void', ['pointer']);
@@ -121,12 +120,9 @@ class OnlineCore {
         this.joinable = fn('drt_joinable', 'int', ['int']);
         this.missionCharacter = fn('drt_mission_character', 'void', ['int', 'int']);
         this.mayCopyPick = fn('drt_may_copy_pick', 'int', ['pointer']);
-        this.hasRunDraftNative = fn('drt_has_run_draft_native', 'int', ['int']);
-        this.startingSlotNative = fn('drt_starting_slot_native', 'int', ['int']);
         this.frameClaim = fn('drt_frame_claim', 'void', ['pointer', 'pointer', 'pointer']);
         this._frame = fn('drt_frame', 'void', ['pointer']);
         this.titleLayout = fn('drt_title_layout', 'void', []);
-        this.titleLabelsNative = fn('drt_title_labels_native', 'void', []);
         this.progressClaim = fn('drt_progress_claim', 'void', ['pointer']);
         this._progress = fn('drt_progress', 'void', ['pointer']);
         this.startJoin = fn('drt_start_join', 'int', ['uint64']);
@@ -137,9 +133,6 @@ class OnlineCore {
         this.peerLastCrew = fn('drt_peer_last_crew', 'pointer', ['int']);
         this.readCrewNative = fn('drt_read_crew_native', 'void', ['int', 'pointer']);
         this.rareClaim = fn('drt_rare_claim', 'void', ['pointer']);
-        this.librarySizeNative = fn('drt_library_size_native', 'int', []);
-        this.libraryCharacterNative = fn('drt_library_character_native', 'void', ['int', 'pointer']);
-        this.mayCopyPickNative = fn('drt_may_copy_pick_native', 'int', ['pointer']);
         this.missionSendClaim = fn('drt_mission_send_claim', 'void', ['pointer']);
         this.missionReceiveClaim = fn('drt_mission_receive_claim', 'void', ['pointer', 'pointer']);
         this.missionTickClaim = fn('drt_mission_tick_claim', 'void', ['pointer']);

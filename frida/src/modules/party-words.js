@@ -6,9 +6,10 @@
 // Ported here: the seat questions (our seat, who may edit which seat, bots, the selected seat), the lobby
 // flags, the game modes (list, names, pick, the game's own start screens), the cloud setting, the guest's
 // copy of the host's rules, leaving as a guest, the invite screen's guard, and the run's award counters.
-// Picking and saving characters and the run's setup ops answer from picker.js. The rest (the rare library,
-// friends and invites through Steam, REMOVE BOT, the progression's ops >= 35, the vote settings) calls the
-// native word (drt_party_number_native / drt_party_label_native) until those pieces move.
+// Picking and saving characters and the run's setup ops answer from picker.js, the rare library from
+// rare-library.js, the vote settings from lobby-rules.js, the progression's ops (>= 35) from progression.js.
+// Only the Steam ops go to C++ (drt_party_steam_number / label: friends page, inviting, joining a friend, the
+// invite screen's overlay / friend code).
 
 const log = require('../log');
 const vm = require('../vm');
@@ -52,10 +53,10 @@ class PartyWords {
         this.ignoredAt = 0;
         this.callbacks = [
             new NativeCallback((op, arg) => {
-                try { return this.number(op, arg); } catch (e) { this.fail('action', e); return this.core.partyNumberNative(op, arg); }
+                try { return this.number(op, arg); } catch (e) { this.fail('action', e); return 0; }
             }, 'int', ['int', 'int'], 'mscdecl'),
             new NativeCallback((op, i) => {
-                try { return this.label(op, i); } catch (e) { this.fail('label', e); return this.core.partyLabelNative(op, i); }
+                try { return this.label(op, i); } catch (e) { this.fail('label', e); return this.put(''); }
             }, 'pointer', ['int', 'int'], 'mscdecl'),
         ];
         core.partyClaim(...this.callbacks); // before drt_start (the core binds the words when it starts)
@@ -64,31 +65,11 @@ class PartyWords {
     fail(what, e) {
         if (this.failed) return;
         this.failed = true;
-        log.error(`party ${what} failed (the native word answers instead)`, e);
+        log.error(`party ${what} failed (it answers 0 / "" now)`, e);
     }
     bind() {}
-    begin() { this.checkEvery = Number(win.getEnv('DRT_CHECK_PARTY')) || 0; this.frame = 0; }
-    tick() { if (this.checkEvery && ++this.frame % this.checkEvery === 0) this.check(); }
-
-    // DRT_CHECK_PARTY=<frames>: every so many frames, ask JS and the native words the same questions (the ones
-    // without side effects; op 1 with the selected seat put back) and log the differences
-    check() {
-        const r = this.refs, diffs = [];
-        let n = 0;
-        const same = (what, a, b) => { n++; if (a !== b && diffs.length < 8) diffs.push(`${what}: js ${a} native ${b}`); };
-        const args = [-1, 0, 1, 2, 3, 4, 5, 9, 15, 16, 40, 127, 128];
-        for (const op of [0, 7, 10, 11, 15, 19, 22, 25, 34, 51, 53, 55]) for (const arg of args) same(`op ${op} ${arg}`, this.number(op, arg), this.core.partyNumberNative(op, arg));
-        const seat = r.selectedSeat.readS32();
-        for (const arg of [-1, 0, 1, 2, 3, 4]) {
-            const a = this.number(1, arg), sa = r.selectedSeat.readS32(); r.selectedSeat.writeS32(seat);
-            const b = this.core.partyNumberNative(1, arg), sb = r.selectedSeat.readS32(); r.selectedSeat.writeS32(seat);
-            same(`op 1 ${arg}`, `${a}/${sa}`, `${b}/${sb}`);
-        }
-        same('op 52 0', this.number(52, 0), this.core.partyNumberNative(52, 0));
-        const text = p => (p.isNull() ? '' : p.readCString());
-        for (const op of [0, 1, 2, 3, 8, 9]) for (let i = -1; i < (op === 2 ? 98 : op >= 8 ? 40 : 5); i++) same(`label ${op} ${i}`, text(this.label(op, i)), text(this.core.partyLabelNative(op, i)));
-        log.info(`party check: ${n} answers, ${diffs.length ? diffs.length + ' differ: ' + diffs.join('; ') : '0 differ'}`);
-    }
+    begin() {}
+    tick() {}
 
     get refs() { return this._refs || (this._refs = this.core.party()); }
     seatPtr(i) { return this.refs.seats.add(i * this.refs.seatBytes); }
@@ -123,14 +104,14 @@ class PartyWords {
                 }
                 return 0;
             }
-            return this.core.partyNumberNative(op, arg); // (overlay / copy / join: invite-code.js through the core)
+            return this.core.partySteamNumber(op, arg); // (Steam's overlay, the friend code, joining with one)
         }
         if (op === 53) return isBot(this.picture(), arg) ? 1 : 0;
         if (op === 54) return this.pickMode(arg);
         if (op === 55) return this.modeCount();
         if (op === 56) { vm.evaluate('dr-close'); this.enterRunNative(); return 0; } // the game's own start menu (continue, slots)
         if (op === 57) { const frame = this.core.modules.LobbyFrame; if (frame) { frame.removeBot(arg); return 0; } } // REMOVE BOT
-        if (op >= 35) { const p = this.core.modules.Progression; return p ? p.action(op, arg) : this.core.partyNumberNative(op, arg); } // (the progression's)
+        if (op >= 35) { const p = this.core.modules.Progression; return p ? p.action(op, arg) : 0; } // (the progression's)
         const picker = this.core.modules.Picker, picked = picker ? picker.number(op, arg) : undefined; // (picking, the run's setup)
         if (picked !== undefined) return picked;
         switch (op) {
@@ -155,13 +136,24 @@ class PartyWords {
             }
             return 0;
         }
-        default: return this.core.partyNumberNative(op, arg);
+        case 16: case 17: case 24: return this.core.partySteamNumber(op, arg); // (the friends page: Steam)
+        case 28: case 29: case 30: case 33: { const rules = this.core.modules.LobbyRules; return rules ? rules.setting(op, arg) : 0; }
+        case 31: return this.missionOwned(arg) ? 1 : 0;
+        case 32: { const l = this.core.lobby(), run = this.core.runState(); return !l.lobby.equals(0) && l.hosting && run.townSession.readU8() && this.partyActive() ? 1 : 0; }
+        default: return 0;
         }
+    }
+    // host: is this character a guest's survivor in the location? (party_game.h mission_owned)
+    missionOwned(id) {
+        const pr = this.core.progress();
+        if (!this.core.lobby().hosting || !pr.missionActive.readU8() || !id) return false;
+        for (let i = 1; i < 4; i++) if (this.core.peerConnected(i - 1) && pr.missionCharacter.add(4 * i).readS32() === id) return true;
+        return false;
     }
 
     guestRule(field) {
         const rules = this.core.modules.LobbyRules;
-        if (!rules) return this.core.partyNumberNative(34, field);
+        if (!rules) return 0;
         const l = this.core.lobby();
         return guestRule(rules.remote, !l.lobby.equals(0), l.hosting, field);
     }
@@ -243,7 +235,14 @@ class PartyWords {
             const end = c.indexOf(0);
             return this.put(String.fromCharCode(...c.subarray(0, end < 0 ? 40 : end)));
         }
-        if (op >= 0 && op <= 9) return this.core.partyLabelNative(op, i); // (the library, friends, settings, crew)
+        if (op === 4) return this.core.partySteamLabel(op, i); // (a friend's name on the friends page: Steam)
+        if (op === 5) { const rules = this.core.modules.LobbyRules; return this.put(rules ? rules.settingText() : ''); }
+        if (op === 7) { // a road crew member's name (mission_game.h road_crew_name)
+            const panel = this.core.modules.MissionPanel;
+            if (!panel || i < 0 || i >= 8) return this.put('');
+            const e = panel.crewEntry(i), look = this.lookAt === undefined ? (this.lookAt = this.core.crew().look) : this.lookAt;
+            return this.put(e.add(5).readU8() ? e.add(look).readCString() || '' : '');
+        }
         return this.put('');
     }
     // engine_valid(describe(custom slot)), through characters.js when it is loaded

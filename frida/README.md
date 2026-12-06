@@ -264,9 +264,9 @@ party.df's buttons and labels). The core still pops and pushes the VM's values a
 plain; JS answers the seat questions (our seat, who may edit which seat, bots), the lobby flags, the game
 modes (count, names, pick, the game's own start menu), the cloud setting, the guest's copy of the host's
 rules, a guest leaving, the invite screen's guard outside the title and the run's award counters.
-Everything else (picking and saving characters, friends through Steam, the run's start, the
-progression's ops) calls the native word (`drt_party_number_native` / `drt_party_label_native`) until it
-moves. Parity with the extracted C++: 27,576 cases (seat rules, mode names), 0 differ. In the game,
+Everything else then called the native word until it moved; since step 32 only the Steam ops do
+(`drt_party_steam_number` / `drt_party_steam_label`: the friends page, inviting, joining a friend, the
+invite screen's overlay and friend code). Parity with the extracted C++: 27,576 cases (seat rules, mode names), 0 differ. In the game,
 `DRT_CHECK_PARTY=<frames>` asks both sides the same 356 questions without side effects: 0 differ on both
 copies in the lobby, after ready-up and on the start screens. Bench: a host picks a mode in the lobby
 ("Ready up to start"), solo a pick queues the start and op 56 opens the New Game screen.
@@ -374,6 +374,8 @@ Bench and installed copy: the script is ready in ~60 ms, every module runs, Stea
 
 **Next steps (this repo):** everything but Steam networking moves to JS and the C++ copies are deleted,
 steps 26-37 in `NEXT.md` (step 24's "stays native" is reopened as step 35). Then Steam networking, on request.
+The `DRT_CHECK_*` switches above that compared JS with a native copy (TITLE, PARTY, RARE, PANEL) went with
+those copies (steps 31-32); their recorded results stand.
 
 What can't simply move: the feature pack (patched exe, `.drmod` code, closed `dr_rare_unlocks.dll`,
 its `.df` scripts) is another project's work that `party.df` and `script-edits.json` build on

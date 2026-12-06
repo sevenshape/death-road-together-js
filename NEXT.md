@@ -38,6 +38,13 @@ Done so far (one commit each, bench-checked):
   tab builders are JS callbacks put in the game's tab table (wrapHostLayouts), the guest's "no longer in
   the panel" is JS (guestOut). DRT_CHECK_PANEL and drt_panel_sample(_native) / project(_native) /
   advance / guest_out / drt_wrap_host_layouts removed. Bench: the guest's swap "swapped", host Esc panel.
+- 32: party_game.h 776 -> 259 lines, rare_library.h 84 -> 10: the characters, picker, run setup, title
+  layout and labels, rare library and the party words forward to JS (no JS: nothing / invalid). C++ keeps
+  the Steam ops of the party words (steam_party_number / label: friends page 16 / 17, invite 24, the invite
+  screen 70-73, a friend's name), the state JS reads, and the title buttons' actions (until step 36).
+  party-words.js now answers ops 28-33 (vote settings: lobby-rules.js; 31 mission_owned; 32) and labels
+  5 / 7. DRT_CHECK_TITLE / PARTY / RARE and the *_native exports deleted. Bench: lobby + run + panel
+  test, QA title EXTRA path PASS (and the known "rare portrait" stop on these copies).
 
 **2026-12-04: Frida host, step 1 (`frida/`, see frida/README.md).** JavaScript now drives dr_online.dll
 instead of the feature pack's closed bridge: new exports `drt_claim_host/start/tick/key/stop/status`;

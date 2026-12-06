@@ -902,7 +902,6 @@ extern "C" __declspec(dllexport) void __cdecl drt_title_refs(DrtTitleRefs *out){
         (void*)ready_toggle,(void*)update::clicked,(void*)kick_selected,character_labels,name_labels,&lobby_mouse_x,&lobby_mouse_y};
 }
 extern "C" __declspec(dllexport) void __cdecl drt_title_claim(void *layout){js_title_layout=(void(__cdecl*)())layout;}
-extern "C" __declspec(dllexport) void __cdecl drt_title_layout_native(){title_layout_native();}
 extern "C" __declspec(dllexport) const char *__cdecl drt_ready_label(){return ready_label();}
 extern "C" __declspec(dllexport) int __cdecl drt_update_available(){return update::available();}
 // KICK: the native checks and the kick itself (the seat and player JS picked from the hovered card)
@@ -1017,8 +1016,8 @@ extern "C" __declspec(dllexport) void __cdecl drt_characters(DrtCharacters *out)
     *out=DrtCharacters{rare_events,&weapon_limit,&game_mode,(void*)resolve_appearance,(void*)restore_rare,game_dir};
 }
 extern "C" __declspec(dllexport) void __cdecl drt_party_claim(void *number,void *label){js_party.number=(decltype(js_party.number))number;js_party.label=(decltype(js_party.label))label;}
-extern "C" __declspec(dllexport) int __cdecl drt_party_number_native(int op,int arg){return party_number_native(op,arg);}
-extern "C" __declspec(dllexport) const char *__cdecl drt_party_label_native(int op,int i){return party_label_native(op,i);}
+extern "C" __declspec(dllexport) int __cdecl drt_party_steam_number(int op,int arg){return steam_party_number(op,arg);}
+extern "C" __declspec(dllexport) const char *__cdecl drt_party_steam_label(int op,int i){return steam_party_label(op,i);}
 extern "C" __declspec(dllexport) const char *__cdecl drt_persona(uint64_t id){return persona(id);}
 struct DrtParty{drnet::Seat *seats;int32_t seat_bytes,character_offset;int *selected_seat,*draft_seat;uint64_t *mode_start_at;int *progress_baseline;uint64_t *self_id;};
 extern "C" __declspec(dllexport) void __cdecl drt_party(DrtParty *out){*out=DrtParty{seats,int32_t(sizeof(drnet::Seat)),int32_t(offsetof(drnet::Seat,character)),&selected_seat,&draft_seat,&mode_start_at,progress_baseline,&self_id};}
@@ -1037,8 +1036,6 @@ extern "C" __declspec(dllexport) void __cdecl drt_push_roster(){push_roster();}
 extern "C" __declspec(dllexport) int __cdecl drt_joinable(int value){return joinable(value!=0);}
 extern "C" __declspec(dllexport) void __cdecl drt_mission_character(int seat,int id){mission_character(seat,id);}
 extern "C" __declspec(dllexport) int __cdecl drt_may_copy_pick(const Character *c){return c&&may_copy_pick(*c);}
-extern "C" __declspec(dllexport) int __cdecl drt_has_run_draft_native(int i){return has_run_draft_native(i);}
-extern "C" __declspec(dllexport) int __cdecl drt_starting_slot_native(int i){return starting_slot_native(i);}
 extern "C" __declspec(dllexport) void __cdecl drt_frame_claim(void *card_cb,void *frame,void *toggle){
     js_frame.card=(decltype(js_frame.card))card_cb;js_frame.frame=(decltype(js_frame.frame))frame;js_frame.toggle_bot=(decltype(js_frame.toggle_bot))toggle;
 }
@@ -1047,7 +1044,6 @@ extern "C" __declspec(dllexport) void __cdecl drt_frame(DrtFrame *out){
     *out=DrtFrame{&picker_pending,&restart_start_at,&restart_at,&restart_requested,&left_title,&check_portrait_draws,&drawn_portraits};
 }
 extern "C" __declspec(dllexport) void __cdecl drt_title_layout(){title_layout();}
-extern "C" __declspec(dllexport) void __cdecl drt_title_labels_native(){refresh_title_labels_native();}
 extern "C" __declspec(dllexport) void __cdecl drt_progress_claim(void **f){
     js_progress.busy=(decltype(js_progress.busy))f[0];js_progress.clear=(decltype(js_progress.clear))f[1];js_progress.preview_join=(decltype(js_progress.preview_join))f[2];
     js_progress.preview_tick=(decltype(js_progress.preview_tick))f[3];js_progress.matches=(decltype(js_progress.matches))f[4];js_progress.finish_join=(decltype(js_progress.finish_join))f[5];
@@ -1069,9 +1065,6 @@ extern "C" __declspec(dllexport) void __cdecl drt_rare_claim(void **f){
     js_rare.may_copy=(decltype(js_rare.may_copy))f[0];js_rare.size=(decltype(js_rare.size))f[1];
     js_rare.character=(decltype(js_rare.character))f[2];js_rare.receive=(decltype(js_rare.receive))f[3];
 }
-extern "C" __declspec(dllexport) int __cdecl drt_library_size_native(){local_rares::loaded=false;return library_size_native();}
-extern "C" __declspec(dllexport) void __cdecl drt_library_character_native(int i,Character *out){*out=library_character_native(i);}
-extern "C" __declspec(dllexport) int __cdecl drt_may_copy_pick_native(const Character *c){return c&&may_copy_pick_native(*c);}
 // mission_game.h's host send (frida/src/modules/mission-send.js): the state it reads and keeps, a peer's view,
 // and the native collect / frame for DRT_CHECK_MISSION
 // mission_game.h's receive and seat tick (frida/src/modules/mission-receive.js): what it calls back into

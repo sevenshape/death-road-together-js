@@ -8,11 +8,11 @@
 //  - NEW UPDATE in the bottom-right corner, pulsing gold, while an update waits;
 //  - READY UP in a lobby; the cards and action row in the first free band (or anywhere free);
 //  - the host's KICK beside a guest's name strip while the mouse is on it.
-// The buttons' actions stay native (invite, toggle, leave, the cards' drawing...); KICK is a JS callback
-// that asks the core to do the kick (its checks are native).
+// The buttons' actions stay native until step 36 (invite, toggle, leave, enter town / run, ready, update); the
+// cards draw through lobby-frame.js; KICK is a JS callback that asks the core to do the kick.
 //
 // All float maths is rounded to single precision in the C++ order, so the buttons land on the same
-// pixels. DRT_CHECK_TITLE=1 runs the native layout too and compares every button each frame (test).
+// pixels (DRT_CHECK_TITLE compared them with the native layout, every button, before step 32 deleted it).
 
 const log = require('../log');
 const win = require('../win32');
@@ -47,11 +47,9 @@ class TitleLayout {
         }, 'void', [], 'mscdecl');
         this.layoutCallback = new NativeCallback(() => {
             try {
-                if (this.check) this.checkAgainstNative(); else this.layout();
+                this.layout();
             } catch (e) { this.fail('layout', e); }
         }, 'void', [], 'mscdecl');
-        this.check = !!win.getEnv('DRT_CHECK_TITLE');
-        this.checked = 0; this.differences = 0;
     }
 
     // KICK pressed: the core checks and does the kick (lobby_ui.h kick_selected)
@@ -91,7 +89,6 @@ class TitleLayout {
         this.testKickAt = testKick > 0 ? this.now() + testKick : 0; this.testKickStage = 0;
         this.refs = this.core.titleRefs();
         this.core.titleClaim(this.layoutCallback);
-        if (this.check) log.info('title layout: checking against the native layout every frame (DRT_CHECK_TITLE)');
     }
 
     // --- the game's buttons (party_game.h btn / position / title_control / free_area) ---
@@ -275,53 +272,6 @@ class TitleLayout {
         this.position(this.titleControl(r.card, 4 + slot), f(x - f(kickWidth * f(0.5))), y, nameWidth, f(0.044));
         this.position(button, f(x + f(nameWidth * f(0.5))), y, kickWidth, f(0.044));
         button.add(24).writeFloat(0); button.add(0xbd).writeU8(0);
-    }
-
-    // --- DRT_CHECK_TITLE: lay out natively and in JS from the same state; compare every button ---
-    snapshot() {
-        const n = this.count();
-        return { n, bytes: BUTTONS.readByteArray(BUTTON_BYTES * Math.max(n, 1)) };
-    }
-    restore(s) { BUTTONS.writeByteArray(s.bytes); COUNT.writeS32(s.n); }
-    describe(n) {
-        const out = [];
-        for (let i = 0; i < n; i++) {
-            const b = this.btn(i);
-            let action = b.add(0xe8).readPointer();
-            if (action.equals(this.kick) || action.equals(this.refs.kickNative)) action = 'kick';
-            out.push({ i, label: this.labelOf(b), tag: b.add(4).readS32(), x: b.add(16).readFloat(), y: b.add(20).readFloat(),
-                off: b.add(24).readFloat(), w: b.add(0x20).readFloat(), h: b.add(0x24).readFloat(), hidden: b.add(0xbd).readU8(),
-                disabled: b.add(0xbe).readU8(), handler: String(b.add(0xe4).readPointer()), action: String(action),
-                colours: [0x30, 0x34, 0x38, 0x40, 0x44, 0x48].map(o => b.add(o).readFloat()) });
-        }
-        return out;
-    }
-    checkAgainstNative() {
-        const before = this.snapshot();
-        const nativeKick = [this.kickSeat, this.kickId];
-        // the native layout knows its own KICK, not this one: show it ours as its own
-        for (let i = 0; i < before.n; i++) { const a = this.btn(i).add(0xe8); if (a.readPointer().equals(this.kick)) a.writePointer(this.refs.kickNative); }
-        this.core.titleLayoutNative();
-        const nativeCount = this.count(), expected = this.describe(nativeCount);
-        this.restore(before);
-        [this.kickSeat, this.kickId] = nativeKick;
-        this.layout();
-        const actual = this.describe(this.count());
-        this.checked++;
-        const problems = [];
-        if (this.count() !== nativeCount) problems.push(`button count js ${this.count()} native ${nativeCount}`);
-        for (let i = 0; i < Math.min(expected.length, actual.length); i++) {
-            const e = expected[i], a = actual[i];
-            for (const k of ['label', 'tag', 'x', 'y', 'off', 'w', 'h', 'hidden', 'disabled', 'handler', 'action'])
-                if (e[k] !== a[k]) problems.push(`button ${i} (${e.label}) ${k}: js ${a[k]} native ${e[k]}`);
-            // (NEW UPDATE's pulse colours depend on the clock, which can tick between the two layouts)
-            if (e.label !== 'NEW UPDATE') e.colours.forEach((c, j) => { if (fabs(c - a.colours[j]) > 0.01) problems.push(`button ${i} (${e.label}) colour ${j}: js ${a.colours[j]} native ${c}`); });
-        }
-        if (problems.length) {
-            this.differences++;
-            if (this.differences <= 5) log.warn(`title check frame ${this.checked}: ${problems.slice(0, 6).join('; ')}`);
-        }
-        if (this.checked % 600 === 0) log.info(`title check: ${this.checked} frames compared, ${this.differences} with differences`);
     }
 }
 

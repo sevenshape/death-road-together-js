@@ -86,9 +86,7 @@ class RareLibrary {
         };
     }
     begin() {
-        this.checkEvery = Number(win.getEnv('DRT_CHECK_RARE')) || 0; this.frame = 0;
-        // TEST ONLY (bench profiles): two rares saved through JS (and one again, which must not add a third), so
-        // DRT_CHECK_RARE shows the native reader takes the file JS wrote
+        // TEST ONLY (bench profiles): two rares saved (and one again, which must not add a third)
         const n = Number(win.getEnv('DRTC_TEST_RARE_SAVE')) || 0;
         for (let i = 0; i < n; i++) {
             const c = new Uint8Array(CHAR_BYTES), put = (at, s) => { for (let k = 0; k < s.length; k++) c[at + k] = s.charCodeAt(k); };
@@ -97,7 +95,7 @@ class RareLibrary {
             log.info(`test: saved a rare (special ${c[O.special]}): ${this.save(c) ? 'ok' : 'failed'}, file has ${this.entries.length}`);
         }
     }
-    tick() { if (this.checkEvery && ++this.frame % this.checkEvery === 0) this.check(); }
+    tick() {}
 
     get chars() { return this.core.modules.Characters; }
     nativeCount() { return this.pack && this.pack.count ? this.pack.count() : 0; }
@@ -184,33 +182,6 @@ class RareLibrary {
         const ok = this.save(c);
         log.info(`rare library: kept ${String.fromCharCode(...c.subarray(0, c.indexOf(0)))} in ${FILE_NAME}: ${ok ? 'ok' : 'failed'}`);
         return ok;
-    }
-
-    // DRT_CHECK_RARE=<frames>: the library and every seat's may-copy, JS against native
-    check() {
-        const mem = this.checkMem || (this.checkMem = Memory.alloc(CHAR_BYTES)), diffs = [];
-        this.loaded = false; // (both read the file again)
-        const n = this.size(), nn = this.core.librarySizeNative();
-        if (n !== nn) diffs.push(`size js ${n} native ${nn}`);
-        for (let i = -1; i <= Math.max(n, nn); i++) {
-            const js = this.character(i);
-            this.core.libraryCharacterNative(i, mem);
-            const native = new Uint8Array(mem.readByteArray(CHAR_BYTES));
-            const k = js.findIndex((x, j) => x !== native[j]);
-            if (k >= 0) diffs.push(`entry ${i} byte ${k}`);
-        }
-        const words = this.core.modules.PartyWords, picker = this.core.modules.Picker;
-        let seats = 0;
-        const rarePicks = [];
-        if (words && picker) {
-            for (let i = 0; i < 4; i++) {
-                const p = picker.seatCharacter(i), look = new Uint8Array(p.readByteArray(CHAR_BYTES)), a = this.mayCopy(look), b = this.core.mayCopyPickNative(p) !== 0;
-                seats++;
-                if (look[O.rare]) rarePicks.push(`seat ${i} ${String.fromCharCode(...look.subarray(0, Math.max(0, look.indexOf(0))))} (may copy ${a})`);
-                if (a !== b) diffs.push(`seat ${i} may copy js ${a} native ${b}`);
-            }
-        }
-        log.info(`rare check: library ${n} (${this.nativeCount()} from the collection, file ${this.entries.length}), ${seats} seats${rarePicks.length ? ' [' + rarePicks.join(', ') + ']' : ''}, ${diffs.length ? diffs.length + ' differ: ' + diffs.slice(0, 4).join('; ') : '0 differ'}`);
     }
 }
 

@@ -68,7 +68,7 @@ class LobbyFrame {
         log.error(`lobby ${what} failed`, e);
     }
     bind() {}
-    begin() { this.checks = 0; this.checkEvery = Number(win.getEnv('DRT_CHECK_PARTY')) || 0; this.noModeApply = !!win.getEnv('DRTC_TEST_NO_MODE_APPLY'); }
+    begin() { this.noModeApply = !!win.getEnv('DRTC_TEST_NO_MODE_APPLY'); }
     tick() {}
 
     get words() { return this.core.modules.PartyWords; }
@@ -269,15 +269,6 @@ class LobbyFrame {
             t.nameLabels.add(48 * i).writeAnsiString(labels.name);
             t.characterLabels.add(32 * i).writeAnsiString(labels.character);
         }
-        if (this.checkEvery && ++this.checks % 10 === 0) this.checkLabels();
-    }
-    // DRT_CHECK_PARTY: the native label refresh writes the same bytes
-    checkLabels() {
-        const t = this.titleRefs, js = t.nameLabels.readByteArray(4 * 48), jc = t.characterLabels.readByteArray(4 * 32);
-        this.core.titleLabelsNative();
-        const same = (a, b) => { const x = new Uint8Array(a), y = new Uint8Array(b); for (let k = 0; k < x.length; k++) if (x[k] !== y[k]) return k; return -1; };
-        const dn = same(js, t.nameLabels.readByteArray(4 * 48)), dc = same(jc, t.characterLabels.readByteArray(4 * 32));
-        log.info(`lobby label check: ${dn < 0 && dc < 0 ? '0 differ' : `differ (names at ${dn}, characters at ${dc}): ${t.nameLabels.readCString()}`}`);
     }
     buttonLabels(l) {
         const lay = this.layout, t = this.titleRefs, run = this.run, guestOnRoad = !!run.guestOnRoad.readU8();
