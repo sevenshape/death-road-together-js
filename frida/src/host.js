@@ -1,5 +1,5 @@
 'use strict';
-// Drives the C++ core from the game, the job the feature pack's closed bridge (dr_rare_unlocks.dll)
+// Drives the online core (native.js; the C++ DLL is only the Steam layer) from the game, the job the feature pack's closed bridge (dr_rare_unlocks.dll)
 // used to do:
 //   start  on the first frame (game folder, save folder, register the script words),
 //   tick   once per frame, at the start of the frame function the main loop calls,
@@ -37,6 +37,7 @@ const { MissionReceive } = require('./modules/mission-receive');
 const { MissionTick } = require('./modules/mission-tick');
 const { MissionHooks } = require('./modules/mission-hooks');
 const { Mouse } = require('./modules/mouse');
+const { WorldView } = require('./modules/world-view');
 
 function makeProfile() {
     const k32 = Process.getModuleByName('kernel32.dll');
@@ -76,19 +77,17 @@ function install() {
     // DRT_NATIVE_MODULES=Crew,Sync: those modules aren't made (so they claim nothing): the core keeps its native
     // code for them (for comparing; only modules no other module uses)
     const leftOut = (win.getEnv('DRT_NATIVE_MODULES') || '').split(',').map(x => x.trim()).filter(Boolean);
-    const classes = [Update, InviteCode, ReadyUp, VoteArt, VoteFlow, LobbyRules, TitleLayout, RunUi, MissionPanel, VoteUi, TextSize, Sync, Characters, PartyWords, Picker, LobbyFrame, QaTitle, Progression, Crew, RareLibrary, MissionSend, MissionReceive, MissionTick, MissionHooks, Mouse];
+    const classes = [Update, InviteCode, ReadyUp, VoteArt, VoteFlow, LobbyRules, TitleLayout, RunUi, MissionPanel, VoteUi, TextSize, Sync, Characters, PartyWords, Picker, LobbyFrame, QaTitle, Progression, Crew, RareLibrary, MissionSend, MissionReceive, MissionTick, MissionHooks, Mouse, WorldView];
     const modules = classes.filter(C => !leftOut.includes(C.name)).map(C => new C(core));
     if (leftOut.length) log.info(`left native: ${leftOut.join(', ')}`);
     // modules that drive others find them by name (vote-ui runs the vote's steps each tick)
     core.modules = Object.fromEntries(modules.map(m => [m.constructor.name, m]));
-    const bound = new NativeCallback(() => {
+    core.onBind(() => {
         log.info('core bound its script words; binding JS modules');
         for (const m of modules) {
             try { m.bind(); log.info(`${m.constructor.name}: words bound`); } catch (e) { log.error(`${m.constructor.name}: binding script words failed`, e); }
         }
-    }, 'void', [], 'mscdecl');
-    core.onBind(bound);
-    keepAlive.push(bound); // C++ holds this pointer: a collected NativeCallback would crash the game
+    });
 
     // DRT_PROFILE=1: how long the online work (the core's tick, and every JS module in it or after it) takes
     // per frame, logged every 10 s
@@ -98,7 +97,7 @@ function install() {
     const start = when => {
         started = true;
         log.info(`starting the core (${when})`);
-        const ok = core.start(Memory.allocAnsiString(gameDir), Memory.allocAnsiString(saveDir), 1);
+        const ok = core.start(gameDir, saveDir);
         log.info(`core started (steam ${ok ? 'available' : 'unavailable'}): ${core.statusText()}`);
         for (const m of modules) { m.begin(); log.info(`${m.constructor.name}: begun`); }
     };

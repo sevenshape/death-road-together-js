@@ -7,6 +7,13 @@ and `index.js`, and the loader runs `index.js` inside the game.
 
 ## Where it stands
 
+**Now (steps 36-37): the core is JavaScript, the DLL is only Steam.** `src/native.js` (OnlineCore) is the
+online core: the frame, packet routing, seats and party state, VM words, keys, the allowlist and the
+catalog check. `dr_online.dll` keeps Steam init, lobbies, friends and invites, connections with the
+session handshake, send / receive and cloud storage (the `drt_steam_*`, `drt_lobby_*`, `drt_peer_*`
+exports; see NEXT.md). The steps below are history: `drt_start` / `drt_tick` / the `*_claim` exports they
+name no longer exist.
+
 **Step 1 (done): JavaScript drives the C++ core.** Before, the feature pack's closed bridge
 (`dr_rare_unlocks.dll`) called `dr_online.dll`'s `dr_online_start/tick/key/stop`. Now `src/host.js` does:
 

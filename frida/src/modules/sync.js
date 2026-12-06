@@ -9,7 +9,7 @@
 // didn't check.
 // Light: the host sends its lighting block (0x9d62b0, 0xb0 bytes) when it changes, at most 4 times a
 // second; a guest checks every value (finite floats, the size and mode small integers) and keeps it for
-// the native draw (light::apply / tile run once per tile while the guest draws, so they stay native).
+// the drawing (world-view.js applies it: this.lightBlock, 0xb0 bytes, then the have flag).
 
 const log = require('../log');
 
@@ -48,6 +48,7 @@ class Sync {
         this.local = [...Array(MAX_VOICES)].map(() => null);
         this.window = 0; this.inWindow = 0;
         this.lastLight = new Uint8Array(LIGHT_BYTES); this.lightSentAt = 0;
+        this.lightBlock = Memory.alloc(LIGHT_BYTES + 4); // (the host's block as received, then the have flag at +0xb0)
         const cb = (name, f, ret, args, fallback) => new NativeCallback((...a) => {
             try { return f(...a); } catch (e) { this.fail(name, e); return fallback; }
         }, ret, args, 'mscdecl');
@@ -57,7 +58,7 @@ class Sync {
             cb('sound_reset', () => { this.seen.forEach(s => { s.gen = 0; s.start = 0; s.released = false; }); this.local.fill(null); }, 'void', [], undefined),
             cb('light_tick', () => this.lightTick(), 'void', [], undefined),
             cb('light_receive', (body, size) => (this.lightReceive(new Uint8Array(body.readByteArray(size))) ? 1 : 0), 'int', ['pointer', 'int'], 0),
-            cb('light_reset', () => { this.lastLight.fill(0); this.s.lightHave.writeU8(0); }, 'void', [], undefined),
+            cb('light_reset', () => { this.lastLight.fill(0); this.lightBlock.add(LIGHT_BYTES).writeU8(0); }, 'void', [], undefined),
         ];
         core.syncClaim(...this.callbacks); // before drt_start
     }
@@ -142,8 +143,8 @@ class Sync {
     // guest: the host's lighting, checked, kept for the native draw
     lightReceive(b) {
         if (this.core.lobby().hosting || b.length < LIGHT_BYTES || !lightValid(b)) return false;
-        this.s.lightReceived.writeByteArray(Array.from(b.subarray(0, LIGHT_BYTES)));
-        this.s.lightHave.writeU8(1);
+        this.lightBlock.writeByteArray(Array.from(b.subarray(0, LIGHT_BYTES)));
+        this.lightBlock.add(LIGHT_BYTES).writeU8(1);
         return true;
     }
 }

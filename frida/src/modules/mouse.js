@@ -36,7 +36,8 @@ typedef struct {
     int weapon_steps,migrate_checked;
     uint8_t held[260],pressed[260];
 } MouseState;
-extern MouseState state;
+extern MouseState *statep; /* (a pointer cell: see world-view.js on TinyCC and float fields of an extern struct) */
+#define state (*statep)
 #define original state.original
 #define mouse_focused state.mouse_focused
 #define mouse_aim_available state.mouse_aim_available
@@ -393,9 +394,10 @@ class Mouse {
             try { const h = this.core.modules.MissionHooks; return h ? h.remoteMouseAngle(actor, angle) : -1; } catch (e) { this.fail(e); return -1; }
         }, 'int', ['pointer', 'pointer'], 'mscdecl');
         this.state = Memory.alloc(4096); // (MouseState, see SOURCE)
+        this.stateCell = Memory.alloc(4); this.stateCell.writePointer(this.state);
         this.cm = new CModule(SOURCE, {
             GetTickCount: k32.getExportByName('GetTickCount'), exp: Process.getModuleByName('msvcrt.dll').getExportByName('exp'),
-            options_save: this.saveCallback, remote_angle: this.angleCallback, state: this.state,
+            options_save: this.saveCallback, remote_angle: this.angleCallback, statep: this.stateCell,
         });
         new NativeFunction(this.cm.mouse_defaults, 'void', [], 'mscdecl')();
         const f = (name, r, a) => new NativeFunction(this.cm[name], r, a, 'mscdecl');

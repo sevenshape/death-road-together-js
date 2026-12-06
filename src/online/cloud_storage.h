@@ -4,9 +4,9 @@ static int cloud_storage(int argc,char **argv){
     constexpr char key[]="drtc_online_profile_v1.bin";
     constexpr int max_bytes=8*1024*1024;
     if(!init_steam())return 10;
-    if(!strcmp(argv[1],"--cloud-account")){printf("%llu\n",self_id);return 0;}
+    if(!strcmp(argv[1],"--cloud-account")){printf("%llu\n",st.self_id);return 0;}
     bool status=!strcmp(argv[1],"--cloud-status");
-    if(!status&&(argc!=3||strtoull(argv[2],nullptr,10)!=self_id))return 10;
+    if(!status&&(argc!=3||strtoull(argv[2],nullptr,10)!=st.self_id))return 10;
     auto get=resolve<void*(__cdecl*)(void*,int,int,const char*)>(api,"SteamAPI_ISteamClient_GetISteamRemoteStorage");
     auto store=get?get(client,p_SteamAPI_GetHSteamUser(),p_SteamAPI_GetHSteamPipe(),"STEAMREMOTESTORAGE_INTERFACE_VERSION014"):nullptr;
     using Flag=bool(__cdecl*)(void*);

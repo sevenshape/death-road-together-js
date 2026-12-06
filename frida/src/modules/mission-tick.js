@@ -6,9 +6,8 @@
 //     leaving it (each guest told, the panel reset);
 //   - guest: the replica's game state, and every 16 ms its controls to the host (stick, buttons, mouse aim,
 //     weapon steps, a survivor switch), with its own car menu (LET'S BOOGIE / START / FLOOR IT / HONK / GET
-//     OUT, picked here, run by the host as that guest; drawn natively from the shared car_menu).
-// The panel, the world mirror, the replica, the mouse feature and the drawing stay native (drt_panel_op,
-// drt_world_host, drt_mouse, ...). The core runs this instead of mission_tick once claimed (drt_mission_tick_claim).
+//     OUT, picked here, run by the host as that guest; world-view.js draws it from the shared car_menu).
+// The world mirror, the replica and the drawing are world-view.js (core.worldHost / replica... answer from it). The core runs this instead of mission_tick once claimed (drt_mission_tick_claim).
 
 const log = require('../log');
 const win = require('../win32');

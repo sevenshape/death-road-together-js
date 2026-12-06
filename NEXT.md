@@ -63,6 +63,39 @@ Done so far (one commit each, bench-checked):
   on first touch; const tables are fine), so a CModule's state is one block JS allocates and passes in
   as an extern (mouse.js MouseState). Bench: no errors, lobby + location + panel swap; the bench copy
   has no mouse feature ("not available", as native), so the hooks themselves weren't run here.
+- 35: world-view.js: world_mirror.h (host diff and the guest's replica), light apply / tile and the
+  guest's drawing (render / native_view, the sketch, the clock, the spectator HUD over 7 native screens,
+  the car menu, the replica's pan, the mouse angle) as one CModule; sync.js keeps the light block.
+  world_mirror.h / light_sync.h deleted; drt_replica* / drt_world_* / drt_pointer_angle replaced by
+  drt_view_claim (+ drt_pending_reliable, drt_ready_guests). The diff takes never-sent words into the
+  baseline, so an unchanged unit is one memcmp. Removed test switches: STRING_LOG, TEXT_LOG, CODE_PTRS,
+  SMOOTH_LOG, NEAR_LOG, LIGHT_LOG, SKIP_LAYERS (NO_SMOOTH kept). TinyCC lessons: it emits libgcc's
+  __fixsfdi / __fixdfdi / __fixuns* for float -> 64-bit casts (defined in the source), and it miscompiles a
+  float field of an `extern` struct used as an x87 memory operand (reads the import slot + offset): CModule
+  state is reached through a pointer cell (`extern WV *stp; #define S (*stp)`; mouse.js likewise). Bench
+  (the real Steam client must be running: fake Steam forwards SteamAPI_Init): the guest draws the host's
+  world, SPECTATING HUD, no errors.
+- 36 + 37 (together: the core and the strip are one change): frida/src/native.js is the online core
+  (OnlineCore, same method names, so the 26 modules didn't change): the frame (tick: Steam run, lobby
+  answers, invites, peers, drops, test switches, the modules' frame callbacks, the report each second),
+  packet routing by type, seats / party state, VM words and the boot hook (0x4901a1), keys, access.ini /
+  fingerprint / content catalog, the allowlist, online.log / online-probe.json. State blocks are allocated
+  in JS with the old struct layouts; the modules' claims are wrapped as NativeFunctions. online.cpp is now
+  the Steam layer only (529 lines; 14 headers deleted, protocol.h / party.h / mission_wire.h / vote.h /
+  content.h kept for protocol_test): init, lobby create / join / data / members, friends, invites,
+  connections + the session handshake (Challenge / Hello / Ready / Ping / Pong; Hello and Ready are passed
+  on to JS), send / receive, cloud storage. JS gets packets and permit questions through two callbacks;
+  closes C++ makes itself (timeouts, revoked, invalid, closed by peer) come back through drt_drops.
+  Exports: drt_steam_init / state / run / poll_peers / stop, drt_drops, drt_lobby_take / create / join /
+  listen / connect / leave / owner / member / member_limit / data / set_data / set_type / invite,
+  drt_joinable, drt_logged_on, drt_persona, drt_is_friend, drt_friend_count / at / lobby, drt_take_invite,
+  drt_queue_invite, drt_peer_id / connected / ready, drt_send_peer, drt_broadcast, drt_close_peer,
+  drt_pending_reliable, drt_ready_guests, plus the bridge's (dr_online_start loads the Gadget;
+  dr_online_tick / key / stop do nothing; dr_online_weapon_aim, drt_mouse_claim, drt_claim_host,
+  drt_gadget_pending, drt_set_js_start). Test switches left: DRTC_TEST_HOST / EVAL / AUTOPLAY /
+  KEEP_FOCUS / DICE. Bench: lobby, invite, "Joined the party.", run, the guest draws the host's world
+  (61 fps), run end; no errors in either copy. tools/build.py is stale (mouse_feature.c,
+  steam_lobby_loopback.h); tools/build_dll.sh is the build.
 
 **2026-12-04: Frida host, step 1 (`frida/`, see frida/README.md).** JavaScript now drives dr_online.dll
 instead of the feature pack's closed bridge: new exports `drt_claim_host/start/tick/key/stop/status`;
