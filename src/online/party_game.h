@@ -541,7 +541,6 @@ static void draw_head(const Character &character,int seat,double x,double y,doub
     memcpy(portrait,saved_character,sizeof(saved_character));
     memcpy(turtle,saved_turtle,sizeof(saved_turtle));
 }
-static void lobby_tag(uint8_t *card,int seat);
 static void draw_character_card(uint8_t *button,const Character &character,int seat){
     const double x=*(float*)(button+0x10),y=*(float*)(button+0x14);
     const double height=FN(0x404e20,float,void)()*.1;
@@ -549,24 +548,7 @@ static void draw_character_card(uint8_t *button,const Character &character,int s
     // The button draws its name after the callback, below the portrait.
     FN(0x409ca0,void,double,double)(x,y+height*.25);
 }
-static int card(void *button,int event){
-    if(js_frame.card)return js_frame.card(button,event);
-    auto *b=(uint8_t*)button;int tag=*(int*)(b+4);
-    if(tag<0||tag>=8)return 0;
-    int i=tag%4;
-    if(event==3){
-        FN(0x47acf0,int,void*,int)(b,event);
-        if(editable(i))picker_pending=i;
-        else toggle_bot(i);
-        return 1;
-    }
-    if(event==7&&tag<4){
-        const auto &c=seats[i].character;
-        if(occupied(i)&&c.name[0]&&engine_valid(c))draw_character_card(b,c,i);
-        if(occupied(i))lobby_tag(b,i); // your vote tag, on the right of your card
-    }
-    return FN(0x47acf0,int,void*,int)(b,event);
-}
+static int card(void *button,int event){return js_frame.card?js_frame.card(button,event):FN(0x47acf0,int,void*,int)(button,event);}
 static void test_seat_click(int i){if(i<0||i>3)return;if(editable(i))picker_pending=i;else toggle_bot(i);}
 static void leave_lobby(){if(lobby_id&&!pending_call)leave();}
 static void open_extra(){eval_local("dr-extra");}

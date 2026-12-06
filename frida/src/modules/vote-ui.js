@@ -15,6 +15,7 @@ const log = require('../log');
 const vm = require('../vm');
 const win = require('../win32');
 const { INKS, EXTENTS } = require('./vote-art');
+const { drawSprite } = require('../draw');
 
 const f = Math.fround;
 const roundf = x => (x < 0 ? -Math.floor(-x + 0.5) : Math.floor(x + 0.5));
@@ -166,7 +167,8 @@ class VoteUi {
             const dc = b.add(4).readS32();
             if (dc >= 0 && dc < 8 && roll.add(4 + dc).readU8()) {
                 const keep = ptr(0x4d10c0).readByteArray(96);
-                this.core.diceDraw(dc, b.add(16).readFloat(), b.add(20).readFloat(), ptr(0x4d14ac).readFloat());
+                this.art.dice(dc, b.add(16).readFloat(), b.add(20).readFloat(), ptr(0x4d14ac).readFloat(),
+                    (this.now() - this.dice.started.readU64().toNumber()) >>> 0, roll, this.art.solid());
                 ptr(0x4d10c0).writeByteArray(keep);
             }
         }
@@ -182,7 +184,7 @@ class VoteUi {
         const left = f(f(f(x - f(width * f(0.5))) + border) + gap);
         let right = f(f(roundf(f(f(x + f(width * f(0.5))) - border)) + 1) - gap); // (the face ends on an inclusive pixel)
         const now = this.now(), y = b.add(20).readFloat();
-        const particles = this.core.voteParticles();
+        const particles = this.art.particles();
         const saved = ptr(0x4d10c0).readByteArray(96);
         for (let i = 3; i >= 0; i--) {
             if (marks.picks[i] !== choice) continue;
@@ -197,7 +199,7 @@ class VoteUi {
                 this.paintSprite(particles + 148, i, f(start + f(f(dest - start) * t)), f(y - f(f(f(4 * t) * f(1 - t)) * rise)), f(size / 23));
             } else {
                 const seed = BigInt.asUintN(64, BigInt(i + 1) * 1000003n + BigInt(marks.id) * 7919n + BigInt.asUintN(64, BigInt(choice)) * 31n);
-                this.core.paintTag(particles + 63, i, dest, y, pixel, uint64(seed.toString()));
+                this.art.tag(particles + 63, i, dest, y, pixel, uint64(seed.toString()), 1);
             }
         }
         ptr(0x4d10c0).writeByteArray(saved);
@@ -206,9 +208,10 @@ class VoteUi {
     paintSprite(id, seat, x, y, scale) {
         const c = INKS[seat];
         this.g.moveTo(x, y); this.g.scaleTo(scale); this.g.turnTo(0); this.g.color(c[0], c[1], c[2], 1);
-        this.core.drawSprite(id, 0);
+        drawSprite(id, 0);
     }
 
+    get art() { return this.core.modules.VoteArt; }
     // every tick (vote_tick)
     voteTick() {
         const now = this.now();
@@ -216,7 +219,7 @@ class VoteUi {
             if (!this.modal() && !this.testOpenAt) this.testOpenAt = now + 8000;
             if (!this.modal() && this.testOpenAt && now > this.testOpenAt) { this.testOpenAt = Infinity; vm.evaluate('dr-extra'); }
             if (this.modal()) {
-                this.core.voteParticles(); this.decorateChoices();
+                this.art.particles(); this.decorateChoices();
                 if (!this.dice.roll.readU32() || now - this.dice.started.readU64().toNumber() > 4000) {
                     const r = new Uint8Array(13); r[0] = 1; r[4] = 17; r[5] = 9; r[12] = 0;
                     this.rollMem.writeByteArray(r); this.core.diceStart(this.rollMem);

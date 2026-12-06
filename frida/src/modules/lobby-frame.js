@@ -7,13 +7,14 @@
 //
 // The core forwards card / toggle_bot / party_frame here once claimed (drt_frame_claim); the buttons keep
 // pointing at the native card function, so the title layout still finds them. The QA title checks: qa-title.js.
-// Still native: the vote tag on a card (lobby_tag, the vote art's).
+// A seat's card also draws its vote tag (lobby_tag) and, on the first, the version and the ready countdown.
 
 const log = require('../log');
 const vm = require('../vm');
 const win = require('../win32');
 const { occupied, isBot, editable } = require('./party-words');
 const { applyCharacter, engineValid, IMAGE_BYTES } = require('./characters');
+const draw = require('../draw');
 
 const Type = { Activity: 8 }; // protocol.h
 const Road = { Unavailable: 0, Driving: 1, Paused: 2 }; // online.cpp RoadState
@@ -110,10 +111,38 @@ class LobbyFrame {
             if (occupied(p, i)) {
                 const c = this.picker.read(this.seatCharacter(i));
                 if (c[0] && engineValid(c, this.chars.env())) this.drawCard(b, c, i);
-                this.core.lobbyTag(b, i); // your vote tag, on the right of your card
+                this.lobbyTag(b, i, p); // your vote tag, on the right of your card
             }
         }
         return this.g.button(b, event);
+    }
+    // a seat's vote tag on its card: right end, vertically centred, the same shape every time; faded until that
+    // player is ready (in a lobby). The first card also draws the version (at the title) and the countdown.
+    lobbyTag(card, seat, p) {
+        if (seat < 0 || seat > 3) return;
+        if (seat === 0 && this.words.atTitle()) this.versionLabel();
+        const art = this.core.modules.VoteArt, ready = this.core.modules.ReadyUp;
+        if (!art.particles()) return;
+        const x = card.add(0x10).readFloat(), y = card.add(0x14).readFloat(), w = card.add(0x20).readFloat(), h = card.add(0x24).readFloat();
+        const pixel = Math.max(1, Math.floor(Math.fround(h / 26)));
+        const fade = p.lobby !== 0n && !ready.logic.isReady(seat) ? Math.fround(0.35) : 1;
+        draw.keepTurtle(() => {
+            art.tag(art.solid(), seat, Math.fround(Math.fround(x + Math.fround(w * 0.5)) - Math.fround(11 * pixel)), Math.fround(y - Math.fround(2 * pixel)), pixel,
+                uint64((BigInt(seat + 1) * 1000003n + 4242n).toString()), fade);
+            if (seat === 0) ready.draw(ready.logic.seconds);
+        });
+    }
+    // "v<installed>  p<protocol>", small, top left
+    versionLabel() {
+        const text = this.versionText || (this.versionText = Memory.allocAnsiString(`v${(this.core.modules.Update && this.core.modules.Update.installed) || '?'}  p${this.core.progress().version.readCString()}`));
+        const native = draw.NATIVE_SCALE.readFloat(), scale = Math.fround(native * Math.fround(0.6));
+        draw.keepTurtle(() => {
+            draw.setPosition(0, 0, scale);
+            const width = draw.g.textWidth(draw.FONT, text); // (drawn centred; this is its width)
+            draw.setPosition(Math.fround(Math.fround(width * 0.5) + Math.fround(3 * native)), Math.fround(5 * native), scale);
+            draw.g.color(Math.fround(0.8), Math.fround(0.8), Math.fround(0.8), Math.fround(0.7));
+            draw.g.text(text, 0);
+        });
     }
     drawCard(b, c, seat) {
         const x = b.add(0x10).readFloat(), y = b.add(0x14).readFloat(), height = this.g.height() * 0.1;

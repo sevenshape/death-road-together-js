@@ -15,6 +15,7 @@
 
 const log = require('../log');
 
+const FLIGHT_MS = 110, IMPACT_MS = 85; // (a mark's flight and impact, as vote-ui.js draws them)
 const Mode = { Timed: 0, Host: 1, First: 2 };
 const TIE = -2;
 const Type = { VoteOpen: 21, VoteText: 22, VotePick: 23, VoteMarks: 24, VoteClose: 25, VoteRoll: 31 }; // protocol.h (checked by the Node test)
@@ -246,6 +247,18 @@ class VoteFlow {
     get host() { return this._host || (this._host = this.core.voteHost()); }
 
     get guest() { return this._guest || (this._guest = this.core.voteGuest()); }
+    // is a mark on the winner still flying or just landing? (wait for it before applying the choice)
+    marksLanding(winner) {
+        const m = this.readMarks(), now = this.now();
+        for (let i = 0; i < 4; i++) if (m.picks[i] === winner && now - this.guest.launched.add(8 * i).readU64().toNumber() < FLIGHT_MS + IMPACT_MS) return true;
+        return false;
+    }
+    // apply the winner in the game's own event menu (as if it was clicked)
+    resolve(winner) {
+        this.num(0x13e8).writeS32(this.num(0x13ec).readS32());
+        this.num(0x179c).writeS32(winner); this.num(0x17a4).writeS32(winner); this.num(0x17a0).writeS32(1);
+        this.host.resolving.writeU8(1);
+    }
     // the game's event menu data (vote_game.h data() / num())
     data() { return ptr(0x433c82).readPointer(); }
     num(offset) { return this.data().add(offset); }
@@ -309,8 +322,8 @@ class VoteFlow {
         }
         if (pending >= 0) {
             if (this.core.diceRolling(b.id)) return; // the dice are still rolling on screen
-            if (this.core.marksLanding(pending)) return; // a mark on the winner is still flying
-            this.core.voteResolve(pending);
+            if (this.marksLanding(pending)) return; // a mark on the winner is still flying
+            this.resolve(pending);
         }
     }
 }
@@ -328,7 +341,7 @@ Object.assign(VoteFlow.prototype, {
         const seqPtr = this.host.sequence;
         let id = (seqPtr.readU32() + 1) >>> 0; seqPtr.writeU32(id);
         if (!id) { id = (id + 1) >>> 0; seqPtr.writeU32(id); }
-        this.core.loadPaint();
+        this.core.modules.VoteArt.particles();
         const data = this.data();
         const choices = []; for (let i = 0; i < 8; i++) choices.push(new Uint8Array(data.add(0x1404 + i * 0x70).readByteArray(0x70)));
         const firstText = textOf(choices[0]), secondText = textOf(choices[1]);
@@ -413,7 +426,7 @@ Object.assign(VoteFlow.prototype, {
     },
     // show the event in the game's own menu (display())
     display() {
-        this.core.loadPaint();
+        this.core.modules.VoteArt.particles();
         if (this.core.voteSettingsPage() === 'ROAD ROSTER') this.menu.close();
         const g = this.guest, prompt = this.readPrompt();
         const labels = [0, 1, 2, 3, 4, 5, 6, 7].map(i => g.labels.add(80 * i).readCString() || '');

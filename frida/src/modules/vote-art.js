@@ -4,11 +4,13 @@
 // (AGENTS.md): every float operation is rounded to single precision with fround(), in the C++ order,
 // and the result is checked square by square against the C++ (frida/README.md, step 6).
 //
-// This file only computes squares (centre, scale, colour); the core draws them in one call
-// (drt_draw_squares), so a tag of ~400 squares is one native call, not 2000. Tags are cached: each stays
+// This file only computes squares (centre, scale, colour); draw.js draws them in one call
+// (its CModule), so a tag of ~400 squares is one native call, not 2000. Tags are cached: each stays
 // still while it's up. The roll itself (who rolled what, when it started, when it's done) stays in C++.
 
 const log = require('../log');
+const vm = require('../vm');
+const { drawSquares } = require('../draw');
 
 const f = Math.fround;
 // C's roundf: halves away from zero (Math.round rounds -2.5 to -2)
@@ -295,19 +297,11 @@ function blessing(gcx, gcy, u, t, rect, screen) {
 class VoteArt {
     constructor(core) {
         this.core = core;
-        this.bufferBytes = 64 * 4096;
-        this.buffer = Memory.alloc(this.bufferBytes);
+        this.popInt = new NativeFunction(ptr(0x425560), 'int', ['pointer'], 'mscdecl');
         this.cache = new Map(); // tag key -> Float64Array of squares
         const width = new NativeFunction(ptr(0x404e00), 'float', [], 'mscdecl');
         const height = new NativeFunction(ptr(0x404e20), 'float', [], 'mscdecl');
         this.screen = () => [width(), height()];
-        this.tagCallback = new NativeCallback((sprite, seat, cx, cy, pixel, seed, fade) => {
-            try { this.tag(sprite, seat, cx, cy, pixel, seed, fade); } catch (e) { this.fail('tag', e); }
-        }, 'void', ['int', 'int', 'float', 'float', 'float', 'uint64', 'float'], 'mscdecl');
-        this.diceCallback = new NativeCallback((choice, cx, cy, u, elapsed, rollPtr, sprite) => {
-            try { this.dice(choice, cx, cy, u, elapsed, rollPtr, sprite); } catch (e) { this.fail('dice', e); }
-        }, 'void', ['int', 'float', 'float', 'float', 'uint32', 'pointer', 'int'], 'mscdecl');
-        core.voteArtClaim(this.tagCallback, this.diceCallback); // before drt_start
     }
 
     fail(what, e) {
@@ -321,11 +315,13 @@ class VoteArt {
     tick() {}
 
     // squares: a Float64Array of n squares (8 doubles each)
-    draw(squares, n, sprite) {
-        if (n * 64 > this.bufferBytes) { this.bufferBytes = n * 64; this.buffer = Memory.alloc(this.bufferBytes); }
-        this.buffer.writeByteArray(squares.buffer.byteLength === n * 64 ? squares.buffer : squares.slice(0, n * 8).buffer);
-        this.core.drawSquares(this.buffer, n, sprite);
+    draw(squares, n, sprite) { drawSquares(squares, n, sprite); }
+    // the vote art's sprites start at the game's particles_base_id (asked once; vote_game.h load_paint)
+    particles() {
+        if (!this.base) { vm.evaluate('particles_base_id'); this.base = this.popInt(ptr(0xa3fb20)); }
+        return this.base;
     }
+    solid() { return this.particles() + 63; }
 
     tag(sprite, seat, cx, cy, pixel, seed, fade) {
         if (seat < 0 || seat > 3) return;

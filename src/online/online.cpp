@@ -615,30 +615,6 @@ static void ready_reset(){ready::reset();}
 // The mod's version and protocol, tiny in the title screen's top-left corner ("v1.2.0  p22"), so everyone
 // can see they're on the same build (the version is the installed package's, overlay-manifest.json).
 // Drawn from the first lobby card's draw: the title paints over anything drawn earlier.
-static void version_label(){
-    char text[64];snprintf(text,sizeof(text),"v%s  p%s",update::installed[0]?update::installed:"?",drnet::VersionText);
-    const float native=*(float*)0x4d14ac,scale=native*.6f;
-    uint8_t keep[96];memcpy(keep,(void*)0x4d10c0,sizeof(keep));
-    mission::set_position(0,0,scale);
-    float width=FN(0x4039f0,float,void*,const char*)((void*)0xa3fb04,text); // (drawn centred; this is its width)
-    mission::set_position(width*.5f+3.f*native,5.f*native,scale);
-    FN(0x409d20,void,float,float,float,float)(.8f,.8f,.8f,.7f);
-    FN(0x474b80,void,const char*,int)(text,0);
-    memcpy((void*)0x4d10c0,keep,sizeof(keep));
-}
-// a seat's vote tag on its lobby card: right end, vertically centred, the same shape every time
-static void lobby_tag(uint8_t *card,int seat){
-    if(seat<0||seat>3)return;
-    if(seat==0&&at_title())version_label();
-    eventvote::load_paint();if(!eventvote::particles)return;
-    float x=*(float*)(card+0x10),y=*(float*)(card+0x14),w=*(float*)(card+0x20),h=*(float*)(card+0x24);
-    float pixel=std::max(1.f,std::floor(h/26.f));
-    uint8_t keep[96];memcpy(keep,(void*)0x4d10c0,sizeof(keep));
-    // faded until that player is ready (in a lobby)
-    eventvote::paint::tag(eventvote::particles+63,seat,x+w*.5f-11*pixel,y-2*pixel,pixel,uint64_t(seat+1)*1000003u+4242u,lobby_id&&!ready::is_ready(seat)?.35f:1.f);
-    if(seat==0)ready::draw_countdown();
-    memcpy((void*)0x4d10c0,keep,sizeof(keep));
-}
 static bool sound_receive(const drnet::Packet &p){return sound::receive(p);}
 static void sound_tick(){
     sound::tick();
@@ -875,22 +851,6 @@ extern "C" __declspec(dllexport) int __cdecl drt_broadcast(int type,const uint8_
     broadcast(Type(type),body,size);return 1;
 }
 extern "C" __declspec(dllexport) void __cdecl drt_start_selected_run(){start_selected_run();}
-// The vote art (vote_paint.h tags, vote_dice.h dice): JS computes the squares, this draws them in one call.
-// Each square is 8 doubles: centre x, y, scale x, y (the solid tile is 16 px), red, green, blue, alpha.
-extern "C" __declspec(dllexport) void __cdecl drt_vote_art_claim(void *tag,void *dice){
-    eventvote::paint::js_tag=(void(__cdecl*)(int,int,float,float,float,uint64_t,float))tag;eventvote::paint::js_owned=true;
-    eventvote::dice::js_draw=(void(__cdecl*)(int,float,float,float,uint32_t,const drvote::Roll*,int))dice;eventvote::dice::js_owned=true;
-}
-extern "C" __declspec(dllexport) void __cdecl drt_draw_squares(const double *s,int count,int sprite){
-    if(!s||count<=0)return;
-    FN(0x409c60,void,double)(0.);
-    for(int i=0;i<count;i++,s+=8){
-        FN(0x409d20,void,float,float,float,float)(float(s[4]),float(s[5]),float(s[6]),float(s[7]));
-        FN(0x409ca0,void,double,double)(s[0],s[1]);
-        FN(0x409d00,void,double)(s[2]);FN(0x409d10,void,double)(s[3]);
-        mission::draw_sprite(sprite,0);
-    }
-}
 // The vote's host decisions (vote_game.h): claim before drt_start; the state JS works on, and the steps
 // that stay native (the dice on screen, the marks' flight, applying the winner in the game's menu).
 static_assert(offsetof(drvote::Ballot,deadline)==8&&offsetof(drvote::Ballot,count)==16&&offsetof(drvote::Ballot,picks)==19&&
@@ -915,7 +875,6 @@ extern "C" __declspec(dllexport) void __cdecl drt_vote_guest(DrtVoteGuest *out){
 extern "C" __declspec(dllexport) unsigned __cdecl drt_vote_members(){return eventvote::members();}
 extern "C" __declspec(dllexport) void __cdecl drt_vote_settings(int *mode,int *seconds){eventvote::settings();*mode=eventvote::mode;*seconds=eventvote::seconds;}
 extern "C" __declspec(dllexport) void __cdecl drt_vote_clear_prompt(){eventvote::clear_prompt();}
-extern "C" __declspec(dllexport) void __cdecl drt_vote_load_paint(){eventvote::load_paint();}
 extern "C" __declspec(dllexport) int __cdecl drt_vote_modal(){return eventvote::modal();}
 extern "C" __declspec(dllexport) const char *__cdecl drt_vote_settings_page(){return eventvote::settings_page();}
 extern "C" __declspec(dllexport) int __cdecl drt_local_slot(){return local_slot();}
@@ -1047,12 +1006,6 @@ extern "C" __declspec(dllexport) void __cdecl drt_vote_claim_ui(void *tick,void 
 }
 struct DrtDice{drvote::Roll *roll;uint64_t *started;int test;};
 extern "C" __declspec(dllexport) void __cdecl drt_dice_state(DrtDice *out){*out=DrtDice{&eventvote::dice::roll,&eventvote::dice::started,eventvote::dice::test};}
-extern "C" __declspec(dllexport) void __cdecl drt_dice_draw(int choice,float cx,float cy,float u){
-    eventvote::load_paint();eventvote::dice::solid=eventvote::particles+63;eventvote::dice::draw(choice,cx,cy,u);
-}
-extern "C" __declspec(dllexport) int __cdecl drt_vote_particles(){eventvote::load_paint();return eventvote::particles;}
-extern "C" __declspec(dllexport) void __cdecl drt_paint_tag(int sprite,int seat,float cx,float cy,float pixel,uint64_t seed){eventvote::paint::tag(sprite,seat,cx,cy,pixel,seed);}
-extern "C" __declspec(dllexport) void __cdecl drt_draw_sprite(int id,int flip){mission::draw_sprite(id,flip);}
 extern "C" __declspec(dllexport) int *__cdecl drt_dialogue_seat(){return &mission::dialogue_seat;}
 extern "C" __declspec(dllexport) bool *__cdecl drt_vote_resolving(){return &eventvote::resolving;}
 extern "C" __declspec(dllexport) void __cdecl drt_text_claim(void *load,void *options,void *gaps){
@@ -1107,7 +1060,6 @@ extern "C" __declspec(dllexport) void __cdecl drt_frame(DrtFrame *out){
     *out=DrtFrame{&picker_pending,&restart_start_at,&restart_at,&restart_requested,&left_title,&check_portrait_draws,&drawn_portraits};
 }
 extern "C" __declspec(dllexport) void __cdecl drt_title_layout(){title_layout();}
-extern "C" __declspec(dllexport) void __cdecl drt_lobby_tag(uint8_t *card_button,int seat){lobby_tag(card_button,seat);}
 extern "C" __declspec(dllexport) void __cdecl drt_title_labels_native(){refresh_title_labels_native();}
 extern "C" __declspec(dllexport) void __cdecl drt_progress_claim(void **f){
     js_progress.busy=(decltype(js_progress.busy))f[0];js_progress.clear=(decltype(js_progress.clear))f[1];js_progress.preview_join=(decltype(js_progress.preview_join))f[2];
@@ -1231,19 +1183,8 @@ extern "C" __declspec(dllexport) void __cdecl drt_vote_host(DrtVoteHost *out){
     *out=DrtVoteHost{&eventvote::ballot,&eventvote::pending_choice,&eventvote::sequence,&eventvote::resolving};
 }
 extern "C" __declspec(dllexport) unsigned __cdecl drt_living_seats(){return living_seats();}
-extern "C" __declspec(dllexport) void __cdecl drt_dice_start(const drvote::Roll *roll){eventvote::load_paint();eventvote::dice::start(*roll);}
+extern "C" __declspec(dllexport) void __cdecl drt_dice_start(const drvote::Roll *roll){eventvote::dice::start(*roll);}
 extern "C" __declspec(dllexport) int __cdecl drt_dice_rolling(uint32_t id){return eventvote::dice::rolling(id);}
-// is a mark on the winner still flying or just landing? (wait for it before applying the choice)
-extern "C" __declspec(dllexport) int __cdecl drt_vote_marks_landing(int winner){
-    using namespace eventvote;auto now=GetTickCount64();
-    for(int i=0;i<4;i++)if(marks.picks[i]==winner&&now-launched[i]<flight_ms+impact_ms)return 1;
-    return 0;
-}
-// apply the winner in the game's own event menu (as if it was clicked)
-extern "C" __declspec(dllexport) void __cdecl drt_vote_resolve(int winner){
-    using namespace eventvote;
-    num(0x13e8)=num(0x13ec);num(0x179c)=winner;num(0x17a4)=winner;num(0x17a0)=1;resolving=true;
-}
 extern "C" __declspec(dllexport) void __cdecl drt_update_claim(void (__cdecl *click)()){update::js_owned=true;update::js_click=click;}
 extern "C" __declspec(dllexport) void __cdecl drt_update_state(const char *installed,int ready){
     snprintf(update::installed,sizeof(update::installed),"%s",installed?installed:"");update::js_ready=ready!=0;

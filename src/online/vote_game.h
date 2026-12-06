@@ -1,153 +1,32 @@
 namespace eventvote {
 using namespace drvote;
+// The event vote is frida/src/modules/vote-flow.js, vote-ui.js, lobby-rules.js and vote-art.js. What stays
+// here until the core's frame moves to JS: the state they work on (this memory: drt_vote_host /
+// drt_vote_guest / drt_dice_state), the calls into them from the packet loop, the frame and the hooks, and
+// the members (who is connected) and settings file helpers.
 static Ballot ballot;
 static uint32_t sequence,last_remote;
 static Open prompt{};
 static Marks marks{};
-#include "vote_paint.h"
-static int particles;
-static constexpr unsigned flight_ms=110,impact_ms=85;
-static uint64_t launched[4];
-static bool sounded[4];
 static int pending_choice=-1;
-// The Frida host (frida/src/modules/vote-flow.js) can own the host's decisions: picks (its own and the
-// guests' VotePick), the result, the d20 roll-off and when to apply the winner. It works on this
-// ballot's memory, so everything here that reads the ballot sees the same thing.
+static constexpr unsigned flight_ms=110,impact_ms=85;
+static uint64_t launched[4]; // when each seat's mark was thrown (vote-ui.js draws its flight)
+static bool sounded[4];
 static bool js_owned;
 static struct {
     int (__cdecl *pick)(int seat,int choice);int (__cdecl *receive_pick)(int peer,uint32_t id,int choice);void (__cdecl *decide)();
-    // step 7b: opening the ballot and sending the event; the guest's side (receiving, showing, picking);
-    // the marks (who picked what) going out and coming in
     void (__cdecl *open_host)();int (__cdecl *receive)(int type,const uint8_t *body,int size);void (__cdecl *capture)();
     void (__cdecl *publish_marks)();void (__cdecl *guest_tick)();
-    // step 7c (frida/src/modules/lobby-rules.js): the shared rules and the vote settings
     void (__cdecl *publish_rules)();int (__cdecl *receive_rules)(const uint8_t *body,int size);void (__cdecl *reset_rules)();
     int (__cdecl *setting)(int op,int arg);const char *(__cdecl *setting_text)();int (__cdecl *guest_rule)(int field);
-    // the rest (frida/src/modules/vote-ui.js): every tick, closing a prompt or a ballot, the reset
     void (__cdecl *tick)();void (__cdecl *clear_prompt)();void (__cdecl *close_host)();void (__cdecl *reset)();
 } js;
-static bool ballot_pick(int seat,int choice){return js_owned?js.pick(seat,choice)!=0:ballot.pick(seat,choice);}
-static void load_paint(){
-    if(particles)return;
-    eval_local("particles_base_id");
-    particles=FN(0x425560,int,void*)((void*)0xa3fb20);
-}
-static void accept_marks(const Marks &next){
-    auto now=GetTickCount64();
-    for(int i=0;i<4;i++){
-        if(next.id==marks.id&&next.picks[i]==marks.picks[i])continue;
-        launched[i]=next.picks[i]>=0?now:0;
-        sounded[i]=false;
-    }
-    marks=next;
-}
-static void sound_impacts(bool closing=false){
-    bool play=false;
-    for(int i=0;i<4;i++)if(marks.id&&launched[i]&&!sounded[i]&&(closing||GetTickCount64()-launched[i]>=flight_ms)){
-        sounded[i]=true;play=true;
-    }
-    if(play){
-        eval_local("sfx{ crunch 450 filt! 0.5 q! 0.4 scale! 0.7 pitch! }");
-    }
-}
-static void paint_sprite(int id,int seat,float x,float y,float scale){
-    const auto &color=paint::inks[seat];
-    FN(0x409ca0,void,double,double)(x,y);
-    FN(0x409ce0,void,double)(scale);
-    FN(0x409c60,void,double)(0.);
-    FN(0x409d20,void,float,float,float,float)(color[0],color[1],color[2],1.f);
-    mission::draw_sprite(id,0);
-}
-static bool local_voter(unsigned mask){
-    int seat=local_slot();return seat>=0&&seat<4&&(mask&(1u<<seat));
-}
 #include "vote_dice.h"
-static int choice_button(void *ptr,int event){
-    bool can_pick=local_voter(hosting?ballot.members:prompt.members)&&(hosting||prompt.mode!=Host);
-    if(event==3&&(!can_pick||pending_choice>=0))return 0;
-    int result=FN(0x4329e0,int,void*,int)(ptr,event);
-    if(event==7&&dice::roll.id&&(dice::test||dice::roll.id==(hosting?ballot.id:prompt.id))){
-        auto db=static_cast<uint8_t*>(ptr);int dc=*(int*)(db+4);
-        if(dc>=0&&dc<8&&dice::roll.rolls[dc]){
-            uint8_t keep[96];memcpy(keep,(void*)0x4d10c0,sizeof(keep));
-            dice::solid=particles+63;dice::draw(dc,*(float*)(db+16),*(float*)(db+20),*(float*)0x4d14ac);
-            memcpy((void*)0x4d10c0,keep,sizeof(keep));
-        }
-    }
-    if(event!=7||!marks.id||marks.id!=(hosting?ballot.id:prompt.id))return result;
-    auto b=static_cast<uint8_t*>(ptr);
-    int choice=*(int*)(b+4);
-    float height=*(float*)(b+0x24),width=*(float*)(b+0x20);
-    // The native bevel occupies four UI pixels on each edge. Leave two paint
-    // pixels of clear button face at that bevel and between visible silhouettes.
-    float border=4.f*(*(float*)0x4d14ac);
-    float pixel=std::min({height*.44f/14.f,width*.075f/14.f,(height-2*border)/(paint::height+4)});
-    if(pixel<=0)return result;
-    float gap=std::max(1.f,std::round(2*pixel)),size=14*pixel;
-    float left=*(float*)(b+16)-width*.5f+border+gap;
-    // The native face ends on an inclusive pixel. Ink extents use exclusive ends.
-    float right=std::round(*(float*)(b+16)+width*.5f-border)+1.f-gap;
-    auto now=GetTickCount64();
-    uint8_t saved[96];memcpy(saved,(void*)0x4d10c0,sizeof(saved));
-    for(int i=3;i>=0;i--)if(marks.picks[i]==choice){
-        const auto &ink=paint::extents[i];
-        float dest=right-(ink.right-paint::width*.5f)*pixel;
-        right-=(ink.right-ink.left)*pixel+gap;
-        float t=std::min(1.f,float(now-launched[i])/flight_ms);
-        float y=*(float*)(b+20);
-        if(t<1.f){
-            float radius=8*size/23.f;
-            float start=std::max(left+radius,dest-size*2);
-            float rise=std::clamp(height*.5f-border-gap-radius,0.f,size*.65f);
-            paint_sprite(particles+148,i,start+(dest-start)*t,y-4*t*(1-t)*rise,size/23.f);
-        }else{
-            paint::tag(particles+63,i,dest,y,pixel,uint64_t(i+1)*1000003u+uint64_t(marks.id)*7919u+uint64_t(choice)*31u);
-        }
-    }
-    memcpy((void*)0x4d10c0,saved,sizeof(saved));
-    return result;
-}
-static void decorate_choices(){
-    for(int i=0;i<*(int*)0x6ca2e0;i++){
-        auto b=btn(i);
-        if(*(uintptr_t*)(b+0xe4)!=0x4329e0)continue;
-        if(!local_voter(hosting?ballot.members:prompt.members)||(!hosting&&prompt.mode==Host)){
-            b[0xbe]=1;
-            for(int c=0;c<3;c++){((float*)(b+0x30))[c]=.65f;((float*)(b+0x40))[c]=.34f;}
-        }
-        *(void**)(b+0xe4)=(void*)choice_button;
-    }
-}
-static void publish_marks(){
-    if(js_owned&&js.publish_marks){js.publish_marks();return;}
-    Marks now{};now.id=ballot.id;
-    for(int i=0;i<4;i++)now.picks[i]=(ballot.members&(1<<i))?ballot.picks[i]:-1;
-    if(memcmp(&now,&marks,sizeof(now))){accept_marks(now);broadcast(Type::VoteMarks,(uint8_t*)&marks,sizeof(marks));}
-}
 static char body[5200],labels[8][80];
 static unsigned receivedParts;
 static bool displayed,resolving,local_menu,administrative;
 static int mode,seconds=drvote::DefaultSeconds;
-// Local preferences are the only values ever written to multiplayer.ini.
-static Rules remote_rules{};
-static uint64_t sample_after;
 static char config[MAX_PATH];
-static int feature_count=-1,feature_low[MaxFeatureRules],feature_high[MaxFeatureRules];
-static int rule_pop(){return FN(0x425560,int,void*)((void*)0xa3fb20);}
-static bool feature_schema(){
-    if(feature_count>=0)return feature_count<=int(MaxFeatureRules);
-    if(!game_mode){feature_count=0;return true;}
-    eval_local("dr-fs-bounds");
-    feature_count=rule_pop();
-    if(feature_count<0||feature_count>int(MaxFeatureRules)){feature_count=MaxFeatureRules+1;return false;}
-    bool valid=true;
-    for(int i=feature_count-1;i>=0;i--){
-        feature_high[i]=rule_pop();feature_low[i]=rule_pop();
-        valid &= feature_low[i]>=-32768&&feature_high[i]<=32767&&feature_low[i]<feature_high[i];
-    }
-    if(!valid)feature_count=MaxFeatureRules+1;
-    return valid;
-}
 // The main mod moves CYOA storage in some builds. Read the game's local
 // title destination, then use offsets within that same native structure.
 static uint8_t *data(){uint8_t *base;memcpy(&base,(void*)0x433c82,4);return base;}
@@ -159,150 +38,17 @@ static void settings(){
     mode=std::clamp<int>(GetPrivateProfileIntA("Events","Mode",0,config),0,2);
     seconds=std::clamp<int>(GetPrivateProfileIntA("Events","Seconds",drvote::DefaultSeconds,config),5,60);
 }
-static unsigned members();
-static void publish_rules(){
-    if(js.publish_rules){js.publish_rules();return;}
-    if(!hosting||GetTickCount64()<sample_after)return;
-    sample_after=GetTickCount64()+200;
-    if(members()==1)return;
-    settings();
-    eval_local("dr-online-read-rules");
-    auto pop=[](){return FN(0x425560,int,void*)((void*)0xa3fb20);};
-    int season=pop(),car=pop(),flags=pop();
-    Rules current{uint8_t(mode),uint8_t(seconds),uint8_t(flags),
-                  uint8_t(std::clamp(car,1,30)),uint8_t(std::clamp(season,0,6))};
-    if(!feature_schema())return;
-    current.count=uint8_t(feature_count);
-    if(feature_count){
-        eval_local("dr-fs-snapshot");
-        for(int i=feature_count-1;i>=0;i--)current.values[i]=int16_t(std::clamp(rule_pop(),feature_low[i],feature_high[i]));
-    }
-    for(auto &peer:peers){
-        if(peer.session.phase!=drnet::Phase::Ready||!memcmp(&current,&peer.last_rules,sizeof(current)))continue;
-        if(send_packet(peer,Type::LobbyRules,&current,sizeof(current)))peer.last_rules=current;
-        else close_connection(peer,"Lobby settings send failed");
-    }
-}
 static const char *settings_page(){
     return local_menu&&modal()?(const char*)data():"";
 }
-static int locked_control(void *button,int event){
-    if(event==6||event==7)return FN(0x4329e0,int,void*,int)(button,event);
-    return 0;
-}
-static void lock_controls(){
-    const char *page=settings_page();
-    bool guest=lobby_id&&!hosting;
-    bool voting=!strcmp(page,"MULTIPLAYER SETTINGS")&&(guest||party_active);
-    bool cheats=guest&&!strcmp(page,"DEATH ROAD CHEATS");
-    bool road=guest&&!strcmp(page,"ROAD CHOICES");
-    bool features=!strcmp(page,"FEATURE SETTINGS")&&(guest||party_active);
-    if(!voting&&!cheats&&!road&&!features)return;
-    for(int i=0;i<*(int*)0x6ca2e0;i++){
-        auto b=btn(i);
-        if(*(uintptr_t*)(b+0xe4)!=0x4329e0)continue;
-        const char *label=*(char**)(b+0xc8);
-        if((voting&&label&&!strcmp(label,"FEATURE SETTINGS"))||(features&&label&&(!strcmp(label,"PREVIOUS")||!strcmp(label,"NEXT"))))continue;
-        if(!label||!strcmp(label,"BACK")||!strcmp(label,"BACK TO GAME")||
-           !strncmp(label,"Upgrade warning:",16)||!strncmp(label,"Steam Cloud:",12)||!strcmp(label,"Road Choices")||!strcmp(label,"REFRESH LOBBY ACCESS"))continue;
-        b[0xbe]=1; // Native hit testing and controller navigation skip this button.
-        for(int c=0;c<3;c++){
-            ((float*)(b+0x30))[c]=.65f;
-            ((float*)(b+0x40))[c]=.34f;
-        }
-        *(void**)(b+0xe4)=(void*)locked_control;
-    }
-}
-static void clear_prompt(){
-    if(js.clear_prompt){js.clear_prompt();return;}
-    sound_impacts(true);
-    if(displayed&&modal())FN(0x4749f0,void,void)();
-    displayed=false;prompt={};marks={};dice::clear();receivedParts=0;body[0]=0;memset(labels,0,sizeof(labels));
-}
-static void close_host(){
-    if(js.close_host){js.close_host();return;}
-    if(ballot.id)broadcast(Type::VoteClose,(uint8_t*)&ballot.id,4);
-    ballot={};marks={};dice::clear();resolving=false;pending_choice=-1;
-}
-static void clean(char *dst,size_t capacity,const char *s,size_t limit){
-    size_t n=0;
-    for(size_t i=0;i<limit&&s[i]&&n+1<capacity;i++){
-        auto c=(uint8_t)s[i];if(c=='\n'||(c>=32&&c<127))dst[n++]=char(c);
-    }
-    dst[n]=0;
-}
+static void clear_prompt(){if(js.clear_prompt)js.clear_prompt();}
+static void close_host(){if(js.close_host)js.close_host();}
 static unsigned members(){
     unsigned mask=1;
     for(int i=1;i<4;i++)if(peers[i-1].connection&&peers[i-1].session.phase==drnet::Phase::Ready)mask|=1u<<i;
     return mask;
 }
-// UVULA's opening hint page is navigation only when these are its only actions.
-// Modes and feature mods can add recruitment, resets or missions to that menu.
-static bool hint_navigation(int count,const char *first,const char *second){
-    return count==2&&!strcmp(first,"HIT THE ROAD")&&!strcmp(second,"Read another Hint");
-}
-static void open_host(){
-    if(js_owned&&js.open_host){js.open_host();return;}
-    int scripted=num(0x13fc);if(scripted<0||scripted>8)return;
-    // Native CYOA draws choice zero (OK) when a script supplies no choices.
-    int count=std::max(1,scripted);
-    auto connected=members();if(connected==1&&(living_seats()&1))return;
-    auto mask=connected&living_seats();
-    settings();Open o{};o.id=++sequence;if(!o.id)o.id=++sequence;
-    // All subsequent confirmations in a profile-management dialogue stay host-only.
-    load_paint();
-    const char *first=(char*)data()+0x1404;
-    bool dialogue=count==1||hint_navigation(count,first,first+0x70);
-    o.count=count;o.members=mask;o.mode=administrative?Host:(dialogue?First:mode);o.seconds=seconds;
-    if(o.mode==Host&&!(mask&1)){
-        if(administrative){FN(0x4749f0,void,void)();administrative=false;return;}
-        o.mode=First;
-    }
-    clean(o.title,sizeof(o.title),(char*)data(),40);
-    char text[5000];clean(text,sizeof(text),(char*)data()+0x5c,4999);
-    const auto bytes=strlen(text);o.lines=uint8_t((bytes+198)/199);
-    ballot={};ballot.id=o.id;ballot.count=count;ballot.members=mask;ballot.mode=o.mode;
-    ballot.deadline=GetTickCount64()+1000*seconds;
-    broadcast(Type::VoteOpen,(uint8_t*)&o,sizeof(o));
-    for(int i=0;i<o.lines+count;i++){
-        Text t{};t.id=o.id;t.index=i;
-        if(i<o.lines)memcpy(t.text,text+199*i,std::min<size_t>(199,bytes-199*i));
-        else if(!scripted&&!first[0])strcpy(t.text,"OK");
-        else clean(t.text,80,first+(i-o.lines)*0x70,79);
-        broadcast(Type::VoteText,(uint8_t*)&t,sizeof(t));
-    }
-}
-static void display(){
-    load_paint();
-    if(!strcmp(settings_page(),"ROAD ROSTER"))FN(0x4749f0,void,void)();
-    FN(0x433ae0,void,int)(0);
-    FN(0x433c70,void,const char*)(prompt.title);
-    char text[5500];
-    if(!local_voter(prompt.members))snprintf(text,sizeof(text),"%s\n\nSPECTATING",body);
-    else if(prompt.mode==First&&(prompt.count==1||hint_navigation(prompt.count,labels[0],labels[1])))snprintf(text,sizeof(text),"%s",body);
-    else if(prompt.mode==Timed)snprintf(text,sizeof(text),"%s\n\nVote within %u seconds.",body,prompt.seconds);
-    else snprintf(text,sizeof(text),"%s\n\n%s",body,prompt.mode==Host?"The host chooses.":"First choice wins.");
-    FN(0x433d00,void,const char*)(text);
-    for(int i=0;i<prompt.count;i++){
-        FN(0x433e00,void*,void)();FN(0x433d90,void,const char*)(labels[i]);
-    }
-    FN(0x433c60,void,int)(1);displayed=true;
-}
-static void capture(){
-    if(js_owned&&js.capture){js.capture();return;}
-    if(!modal()||resolving||!num(0x17a0))return;
-    int choice=num(0x179c);
-    if(hosting&&ballot.id){
-        num(0x17a0)=0;
-        if(pending_choice<0&&(ballot.mode!=Timed||GetTickCount64()<ballot.deadline))ballot_pick(0,choice);
-    }
-    else if(!hosting&&displayed){
-        num(0x17a0)=0;
-        if(local_voter(prompt.members)&&prompt.mode!=Host&&choice>=0&&choice<prompt.count){
-            Pick p{prompt.id,uint8_t(choice)};send_packet(peers[0],Type::VotePick,&p,sizeof(p));
-        }
-    }
-}
+static void capture(){if(js.capture)js.capture();}
 }
 static int mission::vote_buttons(int mode){
     int result=FN(0x4794d0,int,int)(mode);eventvote::capture();return result;
@@ -316,169 +62,16 @@ static void refresh_road_roster(bool close){
         if(close)dismiss_local_panel();else eval_local("dr-road-page");
     }
 }
-static void vote_reset(){
-    using namespace eventvote;
-    if(js.reset){js.reset();return;}
-    const char *page=settings_page();
-    if(!strcmp(page,"ROAD ROSTER")||!strcmp(page,"FEATURE SETTINGS")||!strcmp(page,"MULTIPLAYER SETTINGS")||!strcmp(page,"DEATH ROAD CHEATS")||!strcmp(page,"ROAD CHOICES"))
-        FN(0x4749f0,void,void)();
-    remote_rules={};sample_after=0;if(js.reset_rules)js.reset_rules();
-    ballot={};clear_prompt();pending_choice=-1;resolving=local_menu=administrative=false;last_remote=0;
-}
-static int vote_setting(int op,int arg){
-    using namespace eventvote;
-    if(js.setting)return js.setting(op,arg);
-    if(op==30){local_menu=true;return 0;}
-    if(op==33){administrative=true;return 0;}
-    settings();if((lobby_id&&!hosting)||party_active)return 0;
-    sample_after=0;
-    if(op==28)mode=(mode+1)%3;
-    else if(op==29&&(arg==5||arg==-5))seconds=std::clamp(seconds+arg,5,60);
-    char value[8];snprintf(value,sizeof(value),"%d",op==28?mode:seconds);
-    return WritePrivateProfileStringA("Events",op==28?"Mode":"Seconds",value,config)!=0;
-}
-static const char *vote_setting_text(){
-    using namespace eventvote;
-    if(js.setting_text)return js.setting_text();
-    settings();static char text[40];
-    bool guest=lobby_id&&!hosting;
-    if(guest&&!remote_rules.seconds)return "Waiting for host settings.";
-    const char *names[]={"Timed vote","Host choice","First choice"};
-    snprintf(text,sizeof(text),"%s | Timer %d seconds",names[guest?remote_rules.mode:mode],guest?remote_rules.seconds:seconds);return text;
-}
-static int guest_rule(int field){
-    using namespace eventvote;
-    if(js.guest_rule)return js.guest_rule(field);
-    if(!lobby_id||hosting||!remote_rules.seconds)return 0;
-    if(field>=0&&field<=5)return (remote_rules.flags>>field)&1;
-    if(field==6)return remote_rules.car;
-    if(field==7)return remote_rules.season;
-    if(field>=9&&field<9+remote_rules.count)return remote_rules.values[field-9];
-    return field==8;
-}
+static void vote_reset(){if(eventvote::js.reset)eventvote::js.reset();}
+static int vote_setting(int op,int arg){return eventvote::js.setting?eventvote::js.setting(op,arg):0;}
+static const char *vote_setting_text(){return eventvote::js.setting_text?eventvote::js.setting_text():"";}
+static int guest_rule(int field){return eventvote::js.guest_rule?eventvote::js.guest_rule(field):0;}
 static bool vote_receive(Peer &peer,const drnet::Packet &p){
     using namespace eventvote;
-    if(p.type==Type::LobbyRules){
-        if(js.receive_rules)return js.receive_rules(p.body,int(p.size))!=0;
-        auto rule=mission_value<Rules>(p);
-        if(hosting||!lobby_id||!rule.valid())return false;
-        if(!feature_schema()||!rule.matches(feature_count,feature_low,feature_high))return false;
-        if(!memcmp(&rule,&remote_rules,sizeof(rule)))return true;
-        remote_rules=rule;
-        if(game_mode){
-            const char *page=settings_page();
-            if(!strcmp(page,"MULTIPLAYER SETTINGS"))eval_local("dr-multiplayer-settings");
-            else if(!strcmp(page,"DEATH ROAD CHEATS"))eval_local("dr-menu");
-            else if(!strcmp(page,"FEATURE SETTINGS"))eval_local("dr-feature-screen");
-            else if(!strcmp(page,"ROAD CHOICES"))eval_local("dr-guest-road-rules");
-        }
-        return true;
-    }
+    if(p.type==Type::LobbyRules)return js.receive_rules&&js.receive_rules(p.body,int(p.size))!=0;
     if(!game_mode||!mission::installed)return false;
-    if(p.type==Type::VotePick){
-        auto v=mission_value<Pick>(p);
-        if(js_owned)return js.receive_pick(int(&peer-peers),v.id,v.choice)!=0;
-        if(!hosting||!v.id||v.id>sequence||v.choice>=8)return false;
-        if(!ballot.id||v.id!=ballot.id||resolving||pending_choice>=0)return true;
-        if(ballot.mode==Timed&&GetTickCount64()>=ballot.deadline)return true;
-        int seat=1+int(&peer-peers);
-        if(!(living_seats()&(1u<<seat))||!(ballot.members&(1u<<seat)))return true;
-        return ballot.pick(seat,v.choice);
-    }
+    if(p.type==Type::VotePick){auto v=mission_value<Pick>(p);return js.receive_pick&&js.receive_pick(int(&peer-peers),v.id,v.choice)!=0;}
     if(hosting||!party_active||(!guest_on_road&&!town_session))return false;
-    if(js_owned&&js.receive)return js.receive(int(p.type),p.body,int(p.size))!=0;
-    if(p.type==Type::VoteMarks){
-        auto v=mission_value<Marks>(p);
-        if(!prompt.id||v.id!=prompt.id)return false;
-        for(auto pick:v.picks)if(pick < -1||pick>=int(prompt.count))return false;
-        accept_marks(v);return true;
-    }
-    if(p.type==Type::VoteRoll){
-        auto v=mission_value<Roll>(p);
-        if(!prompt.id||v.id!=prompt.id||v.winner>=prompt.count||!v.rolls[v.winner])return false;
-        for(int i=0;i<8;i++)if(v.rolls[i]>20||(i>=int(prompt.count)&&v.rolls[i]))return false;
-        load_paint();dice::start(v);return true;
-    }
-    if(p.type==Type::VoteOpen){
-        auto o=mission_value<Open>(p);
-        if(prompt.id||!o.id||o.id<=last_remote||!o.count||o.count>8||o.seconds<5||o.seconds>60||
-            o.members>15||o.mode>First||o.lines>26||!plain(o.title))return false;
-        prompt=o;last_remote=o.id;return true;
-    }
-    if(p.type==Type::VoteClose){
-        if(mission_value<uint32_t>(p)!=prompt.id||!prompt.id)return false;
-        clear_prompt();return true;
-    }
-    if(p.type!=Type::VoteText)return false;
-    auto t=mission_value<Text>(p);
-    if(!prompt.id||t.id!=prompt.id||t.index!=receivedParts||receivedParts>=unsigned(prompt.lines+prompt.count)||!plain(t.text))return false;
-    size_t len=strlen(t.text);
-    if(receivedParts<prompt.lines){
-        if(strlen(body)+len>4999)return false;
-        strcat(body,t.text);
-    }else{
-        if(len>=80)return false;memcpy(labels[receivedParts-prompt.lines],t.text,len+1);
-    }
-    if(++receivedParts==unsigned(prompt.lines+prompt.count))display();
-    return true;
+    return js.receive&&js.receive(int(p.type),p.body,int(p.size))!=0;
 }
-static void vote_tick(){
-    using namespace eventvote;
-    if(js.tick){js.tick();return;}
-    static uint64_t test_open_at;
-    if(dice::test&&!modal()&&!test_open_at)test_open_at=GetTickCount64()+8000;
-    if(dice::test&&!modal()&&test_open_at&&GetTickCount64()>test_open_at){test_open_at=~0ull;eval_local("dr-extra");}
-    if(dice::test&&modal()){ // tests (DRTC_TEST_DICE=1): a fake roll-off on any open menu, every 4 s
-        load_paint();decorate_choices();
-        if(!dice::roll.id||GetTickCount64()-dice::started>4000){Roll d{};d.id=1;d.rolls[0]=17;d.rolls[1]=9;d.winner=0;dice::start(d);}
-    }
-    if(!lobby_id||run_ending)return;
-    publish_rules();
-    lock_controls();
-    if(!mission::installed)return;
-    sound_impacts();
-    if(!hosting){
-        if(displayed&&modal())decorate_choices();
-        if(js_owned&&js.guest_tick){js.guest_tick();return;}
-        // tests: DRTC_TEST_GUEST_VOTE=N votes for choice N (or the last) once per event, 1.5 s after it shows;
-        // on the opening hint page always HIT THE ROAD (the left one): Read another Hint would loop forever
-        static const char *test_vote=getenv("DRTC_TEST_GUEST_VOTE");static uint32_t voted;static uint64_t shown_at;
-        if(test_vote&&displayed&&prompt.id&&prompt.id!=voted&&prompt.count>1&&prompt.mode!=Host){ // (a guest can't pick when the host chooses)
-            if(!shown_at)shown_at=GetTickCount64();
-            else if(GetTickCount64()-shown_at>1500){
-                voted=prompt.id;shown_at=0;Pick p{prompt.id,uint8_t(hint_navigation(prompt.count,labels[0],labels[1])?0:std::min<int>(atoi(test_vote),prompt.count-1))};
-                send_packet(peers[0],Type::VotePick,&p,sizeof(p));
-            }
-        }
-        return;
-    }
-    if(!modal()){mission::dialogue_seat=-1;local_menu=administrative=false;close_host();return;}
-    if((!in_shared_run&&!town_session)||!party_active||local_menu){close_host();return;}
-    if(resolving){
-        if(num(0x17a0))return;
-        close_host(); // The previous local handler opened a subsequent text event.
-    }
-    if(!ballot.id)open_host();
-    if(!ballot.id)return;
-    ballot.members&=members()&living_seats();
-    capture();
-    decorate_choices();publish_marks();
-    if(js_owned){js.decide();return;}
-    auto now=GetTickCount64();
-    if(pending_choice<0){
-        int r=ballot.result(now);
-        if(r==Ballot::Tie){ // any tie for the most votes: a d20 per tied choice, shown to everyone
-            Roll d{};d.id=ballot.id;d.winner=uint8_t(roll_off(ballot.tie_mask(),d.rolls,dice::d20));
-            dice::start(d);broadcast(Type::VoteRoll,(uint8_t*)&d,sizeof(d));r=d.winner;
-        }
-        pending_choice=r;
-    }
-    if(pending_choice>=0){
-        if(dice::rolling(ballot.id))return; // the dice are still rolling on screen
-        int winner=pending_choice;
-        for(int i=0;i<4;i++)if(marks.picks[i]==winner&&now-launched[i]<flight_ms+impact_ms)return;
-
-        num(0x13e8)=num(0x13ec);num(0x179c)=winner;num(0x17a4)=winner;
-        num(0x17a0)=1;resolving=true;
-    }
-}
+static void vote_tick(){if(eventvote::js.tick)eventvote::js.tick();}

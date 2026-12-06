@@ -45,22 +45,17 @@ class OnlineCore {
         this._broadcast = fn('drt_broadcast', 'int', ['int', 'pointer', 'int']);
         this.startSelectedRun = fn('drt_start_selected_run', 'void', []);
         this.packetBuffer = Memory.alloc(704);
-        this.voteArtClaim = fn('drt_vote_art_claim', 'void', ['pointer', 'pointer']);
         // squares: 8 doubles each (centre x, y, scale x, y, r, g, b, a), drawn with the solid tile `sprite`
-        this.drawSquares = fn('drt_draw_squares', 'void', ['pointer', 'int', 'int']);
         this.voteClaim = fn('drt_vote_claim', 'void', ['pointer', 'pointer', 'pointer']);
         this._voteHost = fn('drt_vote_host', 'void', ['pointer']);
         this.livingSeats = fn('drt_living_seats', 'uint32', []);
         this.diceStart = fn('drt_dice_start', 'void', ['pointer']);
         this._diceRolling = fn('drt_dice_rolling', 'int', ['uint32']);
-        this._marksLanding = fn('drt_vote_marks_landing', 'int', ['int']);
-        this.voteResolve = fn('drt_vote_resolve', 'void', ['int']);
         this.voteClaimMore = fn('drt_vote_claim_more', 'void', Array(5).fill('pointer'));
         this._voteGuest = fn('drt_vote_guest', 'void', ['pointer']);
         this.voteMembers = fn('drt_vote_members', 'uint32', []);
         this._voteSettings = fn('drt_vote_settings', 'void', ['pointer', 'pointer']);
         this.voteClearPrompt = fn('drt_vote_clear_prompt', 'void', []);
-        this.loadPaint = fn('drt_vote_load_paint', 'void', []);
         this._voteModal = fn('drt_vote_modal', 'int', []);
         this._voteSettingsPage = fn('drt_vote_settings_page', 'pointer', []);
         this.localSlot = fn('drt_local_slot', 'int', []);
@@ -115,10 +110,6 @@ class OnlineCore {
         this.panelProjectNative = fn('drt_panel_project_native', 'void', []);
         this.voteClaimUi = fn('drt_vote_claim_ui', 'void', Array(4).fill('pointer'));
         this._diceState = fn('drt_dice_state', 'void', ['pointer']);
-        this.diceDraw = fn('drt_dice_draw', 'void', ['int', 'float', 'float', 'float']);
-        this.voteParticles = fn('drt_vote_particles', 'int', []);
-        this.paintTag = fn('drt_paint_tag', 'void', ['int', 'int', 'float', 'float', 'float', 'uint64']);
-        this.drawSprite = fn('drt_draw_sprite', 'void', ['int', 'int']);
         this.dialogueSeat = fn('drt_dialogue_seat', 'pointer', []);
         this.textClaim = fn('drt_text_claim', 'void', ['pointer', 'pointer', 'pointer']);
         this.textLevel = fn('drt_text_level', 'pointer', []);
@@ -142,7 +133,6 @@ class OnlineCore {
         this.frameClaim = fn('drt_frame_claim', 'void', ['pointer', 'pointer', 'pointer']);
         this._frame = fn('drt_frame', 'void', ['pointer']);
         this.titleLayout = fn('drt_title_layout', 'void', []);
-        this.lobbyTag = fn('drt_lobby_tag', 'void', ['pointer', 'int']);
         this.titleLabelsNative = fn('drt_title_labels_native', 'void', []);
         this.progressClaim = fn('drt_progress_claim', 'void', ['pointer']);
         this._progress = fn('drt_progress', 'void', ['pointer']);
@@ -375,7 +365,6 @@ class OnlineCore {
     voteModal() { return this._voteModal() !== 0; }
     voteSettingsPage() { return this._voteSettingsPage().readCString() || ''; }
     diceRolling(id) { return this._diceRolling(id) !== 0; }
-    marksLanding(winner) { return this._marksLanding(winner) !== 0; }
     // join a lobby with a checked friend code (the core's lobby side of JOIN WITH FRIEND CODE)
     inviteJoin(lobby, secret) { return this._inviteJoin(lobby, Memory.allocAnsiString(secret)) !== 0; }
 }
