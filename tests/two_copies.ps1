@@ -1,8 +1,8 @@
 ﻿param([int]$Seconds = 40, [int]$Players = 2, [string]$Shots = "", [int]$ShotEvery = 0, [string]$Root = "$HOME\Desktop\projects\online_test",
       [string]$Keys = "", [string]$HostEval = "", [string]$GuestEval = "", [switch]$SkipTutorial, [switch]$Autoplay, [string]$Env = "", [switch]$NoHost, [string]$Frida = "", [string]$Gadget = "")
 # NoHost: copy 1 doesn't create a lobby (plain title screens).
-# Gadget: a frida-gadget-...-windows-x86.dll: the production loading (no runner): it goes beside dr_online.dll as
-#   drt-gadget.dll with drt-gadget.config and frida/dist/index.js as drt-online.js; without it those are removed
+# Gadget: a frida-gadget-...-windows-x86.dll (default: $env:DRT_GADGET): the production loading (no runner): it
+#   goes in as dr_online.dll (the bridge loads it) with dr_online.config and frida/dist/index.js as drt-online.js
 # Frida: the frida/ folder of this repo: every copy starts under Frida with frida/dist/index.js (the JS host)
 # through frida/tools/spawn.py (needs the frida Python package; run `node frida/tools/bundle.js` first).
 # Env: extra variables per copy, "n:NAME=value;n:NAME=value".
@@ -15,19 +15,22 @@
 # (tests/fake_steam), with fresh, empty save folders. Copy 1 hosts (DRTC_TEST_HOST): it creates a lobby
 # and invites the others, who accept. Never touches the Steam install or the owner's saves.
 #   Root: a folder with ModdedGame (a clean game copy) and "Online Mod" (the mod), like online_test.
-#   Uses target/online/dr_online.dll and target/fake_steam/steam_api.dll from this repo.
+#   Uses frida/dist/index.js and target/fake_steam/steam_api.dll (tests/fake_steam/build.sh) from this repo.
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 $mod = Join-Path $Root 'Online Mod'
 $state = & (Join-Path $mod 'Launch Online.ps1') -PrepareOnly | ConvertFrom-Json
 $game = $state.Game
-# the merged DLL and the fake Steam (the real DLL kept beside it as steam_api_real.dll)
-Copy-Item (Join-Path $repo 'target\online\dr_online.dll') (Join-Path $game 'dr_online.dll') -Force
-foreach ($f in 'drt-gadget.dll', 'drt-gadget.config', 'drt-online.js') { Remove-Item (Join-Path $game $f) -ErrorAction SilentlyContinue }
-if ($Gadget) {
-    Copy-Item $Gadget (Join-Path $game 'drt-gadget.dll')
+# the JS host: as in production (the Gadget as dr_online.dll, which the bridge loads, running drt-online.js), or
+# with -Frida through the dev runner (no dr_online.dll then); and the fake Steam (the real DLL kept beside it as
+# steam_api_real.dll)
+foreach ($f in 'dr_online.dll', 'dr_online.config', 'drt-gadget.dll', 'drt-gadget.config', 'drt-online.js') { Remove-Item (Join-Path $game $f) -ErrorAction SilentlyContinue }
+if (-not $Frida) {
+    if (-not $Gadget) { $Gadget = $env:DRT_GADGET }
+    if (-not $Gadget -or -not (Test-Path $Gadget)) { throw 'Pass -Gadget <frida-gadget-...-windows-x86.dll> (or set DRT_GADGET), or -Frida <repo>\frida for the dev runner' }
+    Copy-Item $Gadget (Join-Path $game 'dr_online.dll')
     Copy-Item (Join-Path $repo 'frida\dist\index.js') (Join-Path $game 'drt-online.js')
-    [IO.File]::WriteAllText((Join-Path $game 'drt-gadget.config'), '{"interaction":{"type":"script","path":"drt-online.js","on_change":"ignore"},"runtime":"v8"}', [Text.Encoding]::ASCII)
+    [IO.File]::WriteAllText((Join-Path $game 'dr_online.config'), '{"interaction":{"type":"script","path":"drt-online.js","on_change":"ignore"},"runtime":"v8"}', [Text.Encoding]::ASCII)
 }
 $realApi = Join-Path $game 'steam_api_real.dll'
 if (-not (Test-Path $realApi)) { Copy-Item (Join-Path $game 'steam_api.dll') $realApi }

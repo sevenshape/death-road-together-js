@@ -1,6 +1,6 @@
 'use strict';
-// Drives the online core (native.js; the C++ DLL is only the Steam layer) from the game, the job the feature pack's closed bridge (dr_rare_unlocks.dll)
-// used to do:
+// Drives the online core (native.js, with Steam in steam.js) from the game, the job the feature pack's closed
+// bridge (dr_rare_unlocks.dll) used to do:
 //   start  on the first frame (game folder, save folder, register the script words),
 //   tick   once per frame, at the start of the frame function the main loop calls,
 //   key    for every SDL event; an event the core takes is not passed on to the game,
@@ -62,6 +62,11 @@ function makeProfile() {
 const keepAlive = [];
 
 function install() {
+    // one JS host a process: the dev runner (tools/spawn.py) on a game folder that also has the Gadget as
+    // dr_online.dll would otherwise start a second one when the bridge loads it. (The process id: children
+    // inherit the variable, and the updater relaunches the game.)
+    if (win.getEnv('DRT_JS_HOST') === String(Process.id)) return null;
+    win.setEnv('DRT_JS_HOST', String(Process.id));
     checkExecutable();
     const gameDir = dirname(Process.mainModule.path);
     const appData = win.getEnv('APPDATA');
@@ -72,7 +77,6 @@ function install() {
 
     const core = new OnlineCore(gameDir);
     core.saveDir = saveDir; core.gameDir = gameDir;
-    core.claimHost(); // the bridge's dr_online_* calls do nothing from here on
 
     // DRT_NATIVE_MODULES=Crew,Sync: those modules aren't made (so they claim nothing): the core keeps its native
     // code for them (for comparing; only modules no other module uses)
@@ -101,26 +105,54 @@ function install() {
         log.info(`core started (steam ${ok ? 'available' : 'unavailable'}): ${core.statusText()}`);
         for (const m of modules) { m.begin(); log.info(`${m.constructor.name}: begun`); }
     };
-    // When the bridge starts the online core (right after its rare collection is ready) the core starts then,
-    // as it did under the bridge: the developer's QA scripts run next and use the core's words. Its own
-    // dr_online_start does nothing after the claim. Without the bridge's call, the first frame starts it.
-    // Production: the core loaded this script through the Frida Gadget (drt-gadget.dll) from inside the
-    // bridge's dr_online_start, which now waits for this start and runs it on the game's main thread.
-    if (core.gadgetPending && core.gadgetPending()) {
-        const gadgetStart = new NativeCallback(() => {
-            if (started || failed) return;
-            try { start("the bridge's call, through the Gadget"); } catch (e) { failed = true; log.error('starting the core failed; online is off for this session', e); }
-        }, 'void', [], 'mscdecl');
-        keepAlive.push(gadgetStart); // (the core keeps this pointer)
-        core.setJsStart(gadgetStart);
-        log.info("loaded by the Frida Gadget: the core starts this host at the bridge's call");
+    // The bridge (the feature pack's dr_rare_unlocks.dll) loads <game>\dr_online.dll a moment after launch and
+    // looks up its dr_online_start / tick / key / stop / weapon_aim. In production dr_online.dll is the Frida
+    // Gadget itself, which has none of those: this answers the bridge's GetProcAddress for them. tick / key /
+    // stop have nothing to do (this host drives the frame, the keys and the stop); weapon_aim is the mouse
+    // CModule's. The Gadget runs this script on its own thread after the bridge's LoadLibrary returns, so the
+    // bridge's first lookups usually come before these answers exist: it finds nothing, and the first frame
+    // starts the core. The bridge looks again when a run starts (its VM rebuild); lookups that late find
+    // nothing, as the first ones did: answering them (dr_online_start "yes" mid-run, and even "no" with the
+    // other four answered) kept the host's road panel coming back (bench, step 38). When the answers are in time (the dev runner with a
+    // dr_online.dll), the bridge's start starts the core right after its rare collection is ready, as before.
+    const bridgeStart = new NativeCallback(() => {
+        if (started) { log.info("the bridge's dr_online_start came after the first frame: told it online isn't available (this host runs it)"); return 0; }
+        if (!failed) {
+            try { start("the bridge's call"); } catch (e) { failed = true; log.error('starting the core failed; online is off for this session', e); }
+        }
+        return core.available ? 1 : 0;
+    }, 'int', ['pointer', 'pointer', 'int'], 'mscdecl');
+    const noAim = new NativeCallback(() => 0, 'int', ['pointer'], 'mscdecl');
+    const bridgeExports = {
+        dr_online_start: bridgeStart,
+        dr_online_tick: new NativeCallback(() => {}, 'void', [], 'mscdecl'),
+        dr_online_key: new NativeCallback(() => 0, 'int', ['pointer'], 'mscdecl'),
+        dr_online_stop: new NativeCallback(() => {}, 'void', [], 'mscdecl'),
+        dr_online_weapon_aim: core.modules.Mouse ? core.modules.Mouse.cm.weapon_aim : noAim,
+    };
+    keepAlive.push(noAim, ...Object.values(bridgeExports)); // (the bridge keeps these pointers)
+    // kernel32's GetProcAddress and kernelbase's (kernel32's doesn't always go through kernelbase's export)
+    const lookupSites = new Set();
+    for (const m of ['kernel32.dll', 'kernelbase.dll']) {
+        const mod = Process.findModuleByName(m), at = mod && mod.findExportByName('GetProcAddress');
+        if (at) lookupSites.add(at.toString());
     }
-    const bridgeStart = core.module.findExportByName('dr_online_start');
-    if (bridgeStart) {
-        Interceptor.attach(bridgeStart, {
-            onEnter() {
-                if (started || failed) return;
-                try { start("the bridge's call"); } catch (e) { failed = true; log.error('starting the core failed; online is off for this session', e); }
+    let answered = 0;
+    for (const at of lookupSites) {
+        Interceptor.attach(ptr(at), {
+            onEnter(args) {
+                this.answer = null;
+                const name = args[1];
+                if (started || name.compare(ptr(0x10000)) < 0) return; // (too late: see above; an ordinal)
+                const self = Process.findModuleByName('dr_online.dll');
+                if (!self || !args[0].equals(self.base)) return;
+                const s = name.readCString();
+                if (s && Object.prototype.hasOwnProperty.call(bridgeExports, s)) this.answer = bridgeExports[s];
+            },
+            onLeave(result) {
+                if (!this.answer) return;
+                result.replace(this.answer);
+                if (++answered === 5) log.info("answered the bridge's five dr_online_* lookups");
             },
         });
     }

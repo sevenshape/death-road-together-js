@@ -15,7 +15,7 @@ const log = require('../log');
 const { O, CHAR_BYTES, engineValid, validCharacter } = require('./characters');
 
 const Type = { MissionFrame: 11, MissionTiles: 12, MissionActors: 13, MissionInput: 14, MissionEnd: 15, Appearance: 16, Resident: 17,
-    MenuCommand: 18, MenuState: 19, CrewEntry: 20, LivingSeats: 28 }; // protocol.h (checked by the Node test)
+    MenuCommand: 18, MenuState: 19, CrewEntry: 20, LivingSeats: 28 }; // protocol.js (checked by tests/protocol.test.js)
 const CAPACITY = 599, BATCH = 10, ACTOR = 21, INPUT = 10;
 const Replica = { begin: 0, tile: 1, actors: 2 };
 

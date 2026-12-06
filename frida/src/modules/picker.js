@@ -15,7 +15,7 @@ const win = require('../win32');
 const { engineValid, CHAR_BYTES, IMAGE_BYTES } = require('./characters');
 const { occupied, isBot, editable } = require('./party-words');
 
-const Type = { Pick: 6, Activity: 8 }; // protocol.h (checked by the Node test)
+const Type = { Pick: 6, Activity: 8 }; // protocol.js (checked by tests/protocol.test.js)
 const RUN_DRAFT_SLOTS = [255, 254], START_CHARS_CREATED = 0x7d19a0, SOLO_START = 0xa3f6b4, PERK = 0x71e0f4, TRAIT = 0x71e0f0;
 const EVENT_REF = 732; // a game character's rare event
 

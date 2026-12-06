@@ -18,7 +18,7 @@ const vm = require('../vm');
 const win = require('../win32');
 const { O, engineValid, CHAR_BYTES } = require('./characters');
 
-const Type = { Collect: 10, StatGain: 27, ReturnLobby: 29 }; // protocol.h (checked by the Node test)
+const Type = { Collect: 10, StatGain: 27, ReturnLobby: 29 }; // protocol.js (checked by tests/protocol.test.js)
 const SHOP = 58, METADATA = 'drtc-online-shop', RUN_ACHIEVEMENTS = 50;
 const Stage = { Idle: 0, Reading: 1, Confirming: 2, Joining: 3 };
 

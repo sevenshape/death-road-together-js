@@ -1,6 +1,6 @@
 param([Parameter(Mandatory)][string]$Url,[Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{64}$')][string]$Sha256,
       [string]$Version='',[int]$WaitPid=0,[switch]$NoRestart)
-# Started by the title screen's UPDATE button (dr_online.dll). Waits for the game to close, downloads the
+# Started by the title screen's UPDATE button (the JS host, drt-online.js). Waits for the game to close, downloads the
 # release's Online-Mod.zip, checks its SHA-256 (GitHub's digest), installs the new Online Mod files over
 # this folder (keeping settings, profiles and caches), reruns setup, and starts the game again.
 $ErrorActionPreference='Stop'

@@ -1,7 +1,7 @@
 #!/bin/sh
 # TEST ONLY: builds the fake steam_api.dll (two to four game copies on one PC as different fake Steam
-# users) into target/fake_steam, with the same Zig and Steamworks headers as tools/build_dll.sh
-# (ZIG, STEAMWORKS, ZIG_CACHE as there). REAL_STEAM_API: the game's real steam_api.dll (its exports are
+# users) into target/fake_steam, with Zig 0.14.1 and the Steamworks SDK headers (the only C++ left: the
+# mod itself is JS since step 38; ZIG, STEAMWORKS, ZIG_CACHE as below). REAL_STEAM_API: the game's real steam_api.dll (its exports are
 # forwarded). Then run tests/two_copies.ps1.
 set -e
 cd "$(dirname "$0")"

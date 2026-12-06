@@ -20,10 +20,10 @@ work stands: read the top of it, and add to it when you learn something.
    Moki works in a fork or in branches here, either is fine. Keep branches short-lived (days, not weeks).
 3. **Say what you're working on** before starting: open an issue (or a draft pull request) titled with the
    area, e.g. "Guest view: EXIT arrow". If the other person already has one open on the same files, talk
-   first. The busiest shared files are `src/online/online.cpp`, `src/online/mission_game.h`,
-   `src/online/protocol.h` and `Online Mod/overlay/party.df`: keep edits there small and focused.
-4. **Before opening a pull request:** merge the latest `main` into your branch (or rebase), build
-   (`tools/build_dll.sh`), and test on the bench (below). Say in the pull request what you tested and how,
+   first. The busiest shared files are `frida/src/native.js`, `frida/src/steam.js`,
+   `frida/src/protocol.js` and `Online Mod/overlay/party.df`: keep edits there small and focused.
+4. **Before opening a pull request:** merge the latest `main` into your branch (or rebase), build and test
+   (`node frida/tools/bundle.js`, `node tests/protocol.test.js`), and test on the bench (below). Say in the pull request what you tested and how,
    with screenshots for anything visible.
 5. **Merge your own pull request** once the check passes. If it touches shared files or the protocol, give
    the other developer a heads-up (a comment or a message) so they can look, but don't wait on them.
@@ -40,8 +40,8 @@ work stands: read the top of it, and add to it when you learn something.
   build is never mistaken for a release.
 
 - **Protocol version.** If you change anything that goes over the network (a packet type, a record's size
-  or meaning, `world_mirror.h` records, validation in `protocol.h` / `mission_wire.h`), bump `Version` and
-  `VersionText` in `src/online/protocol.h` and say so in the pull request title ("protocol 22"). Two
+  or meaning, the world view's records, validation in `protocol.js` or a module), bump `Version` and
+  `VersionText` in `frida/src/protocol.js` and say so in the pull request title ("protocol 22"). Two
   pull requests that both bump it must be merged one after the other, renumbering the second.
   Different versions can't play together, so a protocol change always means everyone updates.
 - **The `.gitignore` is a whitelist.** New files are ignored unless a matching `!/path` line is added.
@@ -53,14 +53,17 @@ work stands: read the top of it, and add to it when you learn something.
 - **Test-only switches** are environment variables named `DRTC_TEST_*`; they do nothing unless set. Keep
   new ones that way.
 - **Code from the game's memory is untrusted on guests**: the guest clears script handler fields and
-  checks pointers before using anything the host sends (see `world_mirror.h`). Keep it that way.
+  checks pointers before using anything the host sends (see `frida/src/modules/world-view.js`). Keep it that way.
 
 ## Building
 
-Windows, Git Bash, Python, Zig 0.14.1, the Steamworks SDK headers
+Node and Python; no DLL of ours is built (step 38). `node frida/tools/bundle.js` makes
+`frida/dist/index.js` (the JS host); `node tests/protocol.test.js` runs the protocol tests (CI runs both).
+In the game the JS runs inside the Frida Gadget (`frida-gadget-<version>-windows-x86.dll` from Frida's
+releases, never in Git), installed as `dr_online.dll` with `dr_online.config` and `drt-online.js`:
+`tools/package.py <x.y.z> --gadget <the Gadget>`. Only the bench's fake Steam (`tests/fake_steam/build.sh`)
+needs Zig 0.14.1 and the Steamworks SDK headers
 ([rlabrecque/SteamworksSDK@df2baab](https://github.com/rlabrecque/SteamworksSDK/tree/df2baabf574a738ef1ea90a7e89339107fc0a279/public/steam)).
-`tools/build_dll.sh` builds `target/online/dr_online.dll` and runs `tests/protocol_test.cpp` first. Set
-`ZIG`, `STEAMWORKS` (the `public/steam` folder) and `ZIG_CACHE` if your tools aren't in `~/tools`.
 
 ## Testing (the bench)
 
@@ -70,13 +73,15 @@ Windows, Git Bash, Python, Zig 0.14.1, the Steamworks SDK headers
 -ShotEvery 3` (screenshots), `-Env "2:DRTC_TEST_GUEST_WALK=1500"` (variables per copy), and
 `-HostEval "14000:0 saveslot! cyoa{ start-the-actual-game-here }"` (starts a run). The game windows go on
 a secondary monitor if there is one. Logs: `online_test/profile_N/.madgarden/DR2C/online.log`.
-The bench copies only the DLL: after changing `Online Mod/overlay/*.df`, run `tools/package.py <version>`
+The bench copies the Gadget (`-Gadget <dll>` or `DRT_GADGET`) and `frida/dist/index.js`; `-Frida <repo>\frida`
+injects the script with the dev runner instead. After changing `Online Mod/overlay/*.df`, run `tools/package.py <version>`
 and copy `target/online/stage/Online Mod/overlay` and `overlay-manifest.json` into the test copy.
 Before release, also do a real two-PC test over Steam.
 
 ## Releasing
 
-1. On an up-to-date `main` that both have tested: `python tools/package.py <x.y.z>` with a **new** version
+1. On an up-to-date `main` that both have tested: `node frida/tools/bundle.js`, then
+   `python tools/package.py <x.y.z> --gadget <frida-gadget-...-windows-x86.dll>` with a **new** version
    number (never reuse one; the in-game updater compares them, and the title screen shows it).
 2. Install the zip into a test game copy: `install.ps1 -Zip target/online/Online-Mod.zip -GameDir <copy> -NoPause`.
 3. `gh release create v<x.y.z> target/online/Online-Mod.zip install.ps1 Install-Death-Road-Together.cmd`

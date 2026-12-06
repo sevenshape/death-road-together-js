@@ -10,7 +10,7 @@
 
 const log = require('../log');
 
-const Type = { ReadyUp: 34, ReadyState: 35 }; // protocol.h (checked by the Node test)
+const Type = { ReadyUp: 34, ReadyState: 35 }; // protocol.js (checked by tests/protocol.test.js)
 const COUNTDOWN_MS = 5000;
 
 function bitCount(m) { let n = 0; for (; m; m &= m - 1) n++; return n; }

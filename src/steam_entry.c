@@ -1,4 +1,6 @@
 // Steam launches prog.exe. Keep Steam attached until the verified game exits.
+// (The committed overlay/steam-entry.exe; rebuild: zig cc -target x86-windows-gnu -O2 -s -municode
+// -Wl,--subsystem,windows src/steam_entry.c -lshell32 -o steam-entry.exe)
 #include <windows.h>
 #include <shellapi.h>
 #include <wchar.h>

@@ -821,7 +821,7 @@ class WorldView {
     constructor(core) {
         this.core = core;
         const k32 = Process.getModuleByName('kernel32.dll'), crt = Process.getModuleByName('msvcrt.dll'), gl = Process.getModuleByName('opengl32.dll');
-        const dll = core.module;
+        const steam = core.steam.exports; // the Steam layer's sends and questions (steam.js), as NativeCallbacks
         this.state = Memory.alloc(STATE_BYTES);
         this.stateCell = Memory.alloc(4); this.stateCell.writePointer(this.state);
         this.cm = new CModule(SOURCE, {
@@ -832,8 +832,8 @@ class WorldView {
             HeapAlloc: k32.getExportByName('HeapAlloc'), HeapFree: k32.getExportByName('HeapFree'),
             glPushAttrib: gl.getExportByName('glPushAttrib'), glPopAttrib: gl.getExportByName('glPopAttrib'),
             glDisable: gl.getExportByName('glDisable'), glClearColor: gl.getExportByName('glClearColor'), glClear: gl.getExportByName('glClear'),
-            drt_broadcast: dll.getExportByName('drt_broadcast'), drt_log: core.logCallback,
-            drt_pending_reliable: dll.getExportByName('drt_pending_reliable'), drt_ready_guests: dll.getExportByName('drt_ready_guests'),
+            drt_broadcast: steam.broadcast, drt_log: core.logCallback,
+            drt_pending_reliable: steam.pendingReliable, drt_ready_guests: steam.readyGuests,
             stp: this.stateCell,
         });
         const f = (name, r, a) => new NativeFunction(this.cm[name], r, a, 'mscdecl');

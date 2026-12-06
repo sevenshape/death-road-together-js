@@ -10,7 +10,7 @@ const Address = {
     // Main loop: `call 0x404010` once per frame, right after the frame counters at 0x530320/0x530360.
     frameCallSite: ptr(0x404f89),
     frameFunction: ptr(0x404010),
-    // dr_online.dll redirects this call (the script VM's boot) to rebind its words after a reboot.
+    // the core redirects this call (the script VM's boot) to rebind its words after a reboot.
     vmBootCallSite: ptr(0x4901a1),
 };
 

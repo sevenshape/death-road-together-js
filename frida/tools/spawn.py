@@ -39,8 +39,8 @@ def main():
     source = open(script_path, encoding='utf-8').read()
 
     device = frida.get_local_device()
-    # (DRT_NO_GADGET: a game folder with the production Gadget (drt-gadget.dll) must not load a second JS host)
-    pid = device.spawn([exe], cwd=os.path.dirname(exe), env=dict(os.environ, DRT_NO_GADGET='1'))
+    # (a game folder with the production Gadget as dr_online.dll: host.js runs one JS host a process)
+    pid = device.spawn([exe], cwd=os.path.dirname(exe), env=dict(os.environ))
     session = device.attach(pid)
     done = threading.Event()
     exit_code = {'code': 0}

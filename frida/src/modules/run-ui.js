@@ -17,7 +17,7 @@ const win = require('../win32');
 
 const f = Math.fround;
 const Road = { Unavailable: 0, Driving: 1, Paused: 2 };
-const Type = { Activity: 8, ReturnLobby: 29, RoadPause: 30 }; // protocol.h (checked by the Node test)
+const Type = { Activity: 8, ReturnLobby: 29, RoadPause: 30 }; // protocol.js (checked by tests/protocol.test.js)
 const Screen = { Driving1: 0x4d1364, Driving2: 0x4d1374, Popup: 0x4d14ec, GameOver: 0x4d13f0, Options: 0x4d14bc, Controls: 0x4d153c,
     Title1: 0x4d147c, Title2: 0x4d145c };
 const PAUSE_POPUP = 0x4b4420;

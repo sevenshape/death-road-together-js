@@ -9,7 +9,7 @@ const log = require('../log');
 const win = require('../win32');
 const { O, engineValid, CHAR_BYTES, IMAGE_BYTES } = require('./characters');
 
-const Type = { CrewEntry: 20 }; // protocol.h (checked by the Node test)
+const Type = { CrewEntry: 20 }; // protocol.js (checked by tests/protocol.test.js)
 const SLOTS = 8, MAX_WEAPON = 1025;
 // CrewEntry's fixed fields (mission_wire.h): revision u32, then these bytes
 const E = { revision: 0, slot: 4, id: 5, owner: 6, fielded: 7, pet: 8, petBody: 9, health: 10, slots: 11, bound: 12 };

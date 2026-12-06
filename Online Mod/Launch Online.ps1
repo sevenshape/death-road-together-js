@@ -53,8 +53,11 @@ try {
     Remove-Item Env:\DRTC_RARE_QA_FILE -ErrorAction SilentlyContinue
     if($Probe -or $HostTest){
         [void][IO.Directory]::CreateDirectory((Join-Path $root 'reports'))
-        $args=@();if($HostTest){$args=@('--host-test')}
-        $proc=Start-Process -FilePath (Join-Path $game 'online-probe.exe') -WorkingDirectory $game -ArgumentList $(if($args.Count){$args}else{'--probe'}) -WindowStyle Hidden -PassThru
+        # Steam Probe.ps1 in 32-bit PowerShell (steam_api.dll is 32-bit), from the game folder
+        $ps=Join-Path $env:SystemRoot 'SysWOW64\WindowsPowerShell\v1.0\powershell.exe'
+        if(!(Test-Path -LiteralPath $ps)){$ps='powershell.exe'}
+        $probeArgs=@('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',('"'+(Join-Path $root 'Steam Probe.ps1')+'"'),'-Op',$(if($HostTest){'host-test'}else{'probe'}),'-Game',('"'+$game+'"'))
+        $proc=Start-Process -FilePath $ps -WorkingDirectory $game -ArgumentList $probeArgs -WindowStyle Hidden -PassThru
         if(-not $proc.WaitForExit(45000)){Stop-Process -Id $proc.Id;throw 'Online probe timed out.'}
         Get-Content -LiteralPath (Join-Path $root 'reports\online-probe.json') -Raw | ConvertFrom-Json | Select-Object interfaces_available,auth_status,relay_status,private_lobby_created,private_listener_created
         if($proc.ExitCode -ne 0){throw "Steam interface probe failed ($($proc.ExitCode)); see reports\online.log."}

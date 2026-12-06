@@ -13,7 +13,7 @@ const log = require('../log');
 const win = require('../win32');
 const { writeInput } = require('./mission-receive');
 
-const Type = { MissionInput: 14, MenuCommand: 18 }; // protocol.h
+const Type = { MissionInput: 14, MenuCommand: 18 }; // protocol.js (checked by tests/protocol.test.js)
 const CAR_MENU = 4; // mission_wire.h MenuAction CarMenu
 const Mouse = { wheel: 0, migrate: 1, localRaid: 2, pollKeys: 3, takeSteps: 4, clearButtons: 5, replicaButtons: 6 };
 const Panel = { refreshMenu: 0, reset: 1, refresh: 2, nativeMenu: 3 };

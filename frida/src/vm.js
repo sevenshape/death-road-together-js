@@ -1,5 +1,5 @@
 'use strict';
-// The game's DeathForth script VM, as dr_online.dll uses it (addresses from online.cpp / party_game.h).
+// The game's DeathForth script VM, as the online core uses it (addresses as the old C++ host had them).
 //   define(name, fn)   a native word: fn(vm) runs when a script executes `name`
 //   evaluate(text)     runs script text, e.g. "dr-online-status topmsg"
 //   find(name)         the word's entry, or null

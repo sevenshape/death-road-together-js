@@ -3,8 +3,8 @@
 // lobby's checks, the commands, the packets' routing, every module's tick), the party and its seats, the
 // allowlist, the content check and the pack fingerprint, the script words and the VM's boot hook, the keys,
 // the test switches, and the state the modules share (blocks laid out as the C++ ones were, so the modules
-// and their CModules read them as before). dr_online.dll is only Steam now: init, the lobby, friends and
-// invites, the connections, the session handshake and the packets (src/online/online.cpp, drt_* exports).
+// and their CModules read them as before). Steam (init, the lobby, friends and invites, the connections, the
+// session handshake and the packets) is steam.js; since step 38 no DLL of ours is left.
 // The modules (src/modules/) claim their parts with callbacks (NativeCallbacks), as they did with the C++.
 
 const log = require('./log');
@@ -12,11 +12,9 @@ const vm = require('./vm');
 const win = require('./win32');
 const { Catalog, validCharacter } = require('./modules/characters');
 const { isLobbyId } = require('./modules/invite-code');
-
-const Version = '22'; // drnet::VersionText (src/online/protocol.h): the protocol the lobby advertises
-const T = { Challenge: 1, Hello: 2, Ready: 3, Ping: 4, Pong: 5, Pick: 6, SeatUpdate: 7, Activity: 8, Award: 9, Collect: 10,
-    MissionFrame: 11, MissionEnd: 15, VoteOpen: 21, VotePick: 23, LobbyRules: 26, StatGain: 27, LivingSeats: 28, ReturnLobby: 29,
-    RoadPause: 30, Sound: 32, Light: 33, ReadyUp: 34, ReadyState: 35, Particles: 36, World: 37 };
+const { SteamLayer } = require('./steam');
+// Version: the protocol the lobby advertises
+const { parseAccessIds, VersionText: Version, Type: T } = require('./protocol');
 const CHAR = 211, SEAT = 224, SEAT_CHAR = 8, CREW = 202, INPUT = 10, RESIDENT = 220, CAPACITY = 599, INVENTORY = 44;
 const CREW_O = { look: 13, stats: 161, weapons: 174, stacks: 180, carried: 186 };
 const Current = 100; // k_ESteamNetworkingAvailability_Current
@@ -35,52 +33,18 @@ function individual(id) {
     const v = u64(id), lo = v.and(0xffffffff).toNumber(), hi = v.shr(32).toNumber();
     return lo !== 0 && hi >>> 24 === 1 && ((hi >>> 20) & 15) === 1 && (hi & 0xfffff) === 1;
 }
-// drnet::Access::parse: up to 16 individual Steam IDs, comma separated (null: invalid)
+// access.ini's allowlist (protocol.js parseAccessIds) as UInt64s (null: invalid)
 function parseAccess(text) {
-    const ids = [];
-    const s = text.trim();
-    if (!s) return ids;
-    for (const part of s.split(',')) {
-        const t = part.trim();
-        if (!/^[0-9]+$/.test(t) || BigInt(t) >= 1n << 64n) return null;
-        const id = uint64(t);
-        if (!individual(id) || ids.some(x => x.equals(id)) || ids.length === 16) return null;
-        ids.push(id);
-    }
-    return ids;
+    const ids = parseAccessIds(text);
+    return ids ? ids.map(id => uint64(id.toString())) : null;
 }
 
 class OnlineCore {
     constructor(gameDir) {
         this.gameDirectory = gameDir;
-        this.module = Process.findModuleByName('dr_online.dll') || Module.load(`${gameDir}\\dr_online.dll`);
-        const fn = (name, ret, args) => {
-            const at = this.module.findExportByName(name);
-            if (!at) throw new Error(`dr_online.dll has no ${name}: rebuild it (tools/build_dll.sh) and reinstall`);
-            return new NativeFunction(at, ret, args, 'mscdecl');
-        };
-        // the Steam layer
-        this.steam = {
-            init: fn('drt_steam_init', 'pointer', ['pointer', 'pointer', 'int']), state: fn('drt_steam_state', 'pointer', []),
-            run: fn('drt_steam_run', 'void', []), pollPeers: fn('drt_steam_poll_peers', 'void', []), drops: fn('drt_drops', 'int', ['pointer', 'int']),
-            take: fn('drt_lobby_take', 'int', ['pointer']), stop: fn('drt_steam_stop', 'void', []),
-            create: fn('drt_lobby_create', 'int', ['int']), join: fn('drt_lobby_join', 'int', ['uint64']), listen: fn('drt_lobby_listen', 'int', []),
-            connect: fn('drt_lobby_connect', 'int', []), leave: fn('drt_lobby_leave', 'void', []), owner: fn('drt_lobby_owner', 'uint64', []),
-            member: fn('drt_lobby_member', 'int', ['uint64']), data: fn('drt_lobby_data', 'pointer', ['uint64', 'pointer']),
-            setData: fn('drt_lobby_set_data', 'int', ['pointer', 'pointer']), setType: fn('drt_lobby_set_type', 'int', ['int']),
-            joinable: fn('drt_joinable', 'int', ['int']), invite: fn('drt_lobby_invite', 'int', ['uint64']), loggedOn: fn('drt_logged_on', 'int', []),
-            persona: fn('drt_persona', 'pointer', ['uint64']), isFriend: fn('drt_is_friend', 'int', ['uint64']),
-            friendCount: fn('drt_friend_count', 'int', []), friendAt: fn('drt_friend_at', 'uint64', ['int']), friendLobby: fn('drt_friend_lobby', 'uint64', ['uint64']),
-            takeInvite: fn('drt_take_invite', 'int', ['pointer']), queueInvite: fn('drt_queue_invite', 'void', ['uint64', 'uint64']),
-            peerId: fn('drt_peer_id', 'uint64', ['int']), peerConnected: fn('drt_peer_connected', 'int', ['int']), peerReady: fn('drt_peer_ready', 'int', ['int']),
-            send: fn('drt_send_peer', 'int', ['int', 'int', 'pointer', 'int']), broadcast: fn('drt_broadcast', 'int', ['int', 'pointer', 'int']),
-            close: fn('drt_close_peer', 'void', ['int', 'pointer', 'int']),
-        };
-        this.claimHost = fn('drt_claim_host', 'void', []);
-        this._mouseClaim = fn('drt_mouse_claim', 'void', ['pointer', 'pointer', 'pointer', 'pointer', 'pointer']);
-        const opt = (name, ret, args) => (this.module.findExportByName(name) ? fn(name, ret, args) : null);
-        this.gadgetPending = opt('drt_gadget_pending', 'int', []);
-        this.setJsStart = opt('drt_set_js_start', 'void', ['pointer']);
+        // the Steam layer (steam.js): Steam, the lobby, friends and invites, the connections and the packets
+        this.steam = new SteamLayer();
+        this.weaponAim = null; // the mouse CModule's weapon_aim: the bridge asks it (host.js answers its lookup)
         this.st = this.steam.state();
         this.packetBuffer = Memory.alloc(704);
 
@@ -121,7 +85,6 @@ class OnlineCore {
             keepFocus: win.getEnv('DRTC_TEST_KEEP_FOCUS') !== null };
         this.testState = { hostAt: 0, hostStage: 0, evalStart: 0, evalDone: 0, seenBallot: 0, ballotAt: 0, popupAt: 0, gearAt: 0, screenLog: 0 };
         this.bound = null;
-        log.info(`dr_online.dll at ${this.module.base} (${this.module.path})`);
     }
 
     // ---- the shared state (the C++ layouts) ----
@@ -228,7 +191,7 @@ class OnlineCore {
         this.missionSendClaim = send => { J.missionSend = wrap(send, 'void', []); };
         this.missionReceiveClaim = (receive, tick) => Object.assign(J, { missionReceive: wrap(receive, 'int', ['int', 'int', 'pointer', 'int'], 0), seatTick: wrap(tick, 'void', []) });
         this.missionTickClaim = tick => { J.missionTick = wrap(tick, 'void', []); };
-        this.mouseClaim = (settings, pointer, edge, clear, aim) => { J.mouseClear = wrap(clear, 'void', []); this._mouseClaim(settings, pointer, edge, clear, aim); };
+        this.mouseClaim = (settings, pointer, edge, clear, aim) => { J.mouseClear = wrap(clear, 'void', []); this.weaponAim = aim; };
         this.updateClaim = click => { J.updateClick = wrap(click, 'void', []); };
         this.updateState = () => {};
         this.viewClaim = (stateTable, receive, reset, shown) => {
@@ -245,9 +208,9 @@ class OnlineCore {
             const c = new NativeCallback((...a) => { try { return f(...a); } catch (e) { log.error('core callback failed', e); return fallback; } }, ret, args, 'mscdecl');
             keep.push(c); return c;
         };
-        this.steamCallbacks = Memory.alloc(8);
-        this.steamCallbacks.writePointer(cb((id, connecting) => (this.permit(id, connecting !== 0) ? 1 : 0), 'int', ['uint64', 'int'], 0));
-        this.steamCallbacks.add(4).writePointer(cb((i, type, body, size) => (this.receive(i, type, body, size) ? 1 : 0), 'int', ['int', 'int', 'pointer', 'int'], 0));
+        const answer = (f, fallback) => (...a) => { try { return f(...a); } catch (e) { log.error('core callback failed', e); return fallback; } };
+        this.steamAnswers = { permit: answer((id, connecting) => this.permit(id, !!connecting), false),
+            packet: answer((i, type, body, size) => this.receive(i, type, body, size), false) };
         const action = f => cb(f, 'void', [], undefined);
         this.actions = {
             card: cb((button, event) => (this.js.frameCard ? this.js.frameCard(button, event) : this.game.card(button, event)), 'int', ['pointer', 'int'], 0),
@@ -320,7 +283,7 @@ class OnlineCore {
         this.started = true;
         this.loadAccess();
         if (this.loadFingerprint() && this.loadCatalog(gameDir)) {
-            const text = this.steam.init(this.fingerprint, this.steamCallbacks, 1).readCString();
+            const text = this.steam.init(this.fingerprint, this.steamAnswers, 1);
             this.available = this.st.add(25).readU8() !== 0;
             this.setStatus(text);
             const lobby = win.getEnv('DRTC_CONNECT_LOBBY');

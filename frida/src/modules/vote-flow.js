@@ -6,7 +6,7 @@
 //    first choice), Host (the host's pick), First (the first pick of a member still here);
 //  - any tie for the most votes: a d20 per tied choice, the highest rolls again until one stands alone,
 //    shown to everyone (VoteRoll) and applied when the dice have stopped and the marks have landed.
-// The ballot lives in the core's memory (struct Ballot, layout pinned by a static_assert in online.cpp):
+// The ballot lives in the core's memory (struct Ballot, as native.js lays it out):
 // the core's menus and marks read the same ballot. Opening the ballot from the game's event menu, the
 // event text, the guests' side and the drawing stay native for now.
 //
@@ -18,7 +18,7 @@ const log = require('../log');
 const FLIGHT_MS = 110, IMPACT_MS = 85; // (a mark's flight and impact, as vote-ui.js draws them)
 const Mode = { Timed: 0, Host: 1, First: 2 };
 const TIE = -2;
-const Type = { VoteOpen: 21, VoteText: 22, VotePick: 23, VoteMarks: 24, VoteClose: 25, VoteRoll: 31 }; // protocol.h (checked by the Node test)
+const Type = { VoteOpen: 21, VoteText: 22, VotePick: 23, VoteMarks: 24, VoteClose: 25, VoteRoll: 31 }; // protocol.js (checked by tests/protocol.test.js)
 
 // --- the rules (vote.h) --------------------------------------------------------------------------
 // b: {id, deadline, count, members, mode, picks: [4], first, firstSeat}
@@ -243,7 +243,7 @@ class VoteFlow {
     bind() {}
     tick() {}
     begin() {}
-    // the core's vote state (pointers into dr_online.dll), looked up once
+    // the core's vote state (pointers into the core's memory), looked up once
     get host() { return this._host || (this._host = this.core.voteHost()); }
 
     get guest() { return this._guest || (this._guest = this.core.voteGuest()); }

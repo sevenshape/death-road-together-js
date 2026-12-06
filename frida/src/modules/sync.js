@@ -13,7 +13,7 @@
 
 const log = require('../log');
 
-const Type = { Sound: 32, Light: 33 }; // protocol.h (checked by the Node test)
+const Type = { Sound: 32, Light: 33 }; // protocol.js (checked by tests/protocol.test.js)
 const VOICES = 0x6a8180, VOICE_BYTES = 0xa8, MAX_VOICES = 64, SOUND_BYTES = 160, LIGHT_BYTES = 0xb0;
 const Op = { Start: 1, Stop: 2 };
 const GENERATORS = new Set([0x4aa580, 0x4aa850, 0x4aaa90, 0x4aad50, 0x4aaf60, 0x4ab200, 0x4ab580, 0x4ab830, 0x4aba10, 0x4abd70,

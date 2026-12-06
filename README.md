@@ -61,15 +61,21 @@ Run `Online Mod\Remove Online.cmd` in the game's folder, or use Steam's *Verify 
 
 ## For developers
 
-- `src/online/`: the online DLL (C++, built with Zig): networking, lobby, the guest's view, votes
-  (`vote_dice.h`, `vote_paint.h`), sound (`sound_sync.h`), lighting (`light_sync.h`), updates (`update.h`).
-- `Online Mod/`: the in-game installer, launcher and game scripts. `install.ps1`: the one-click installer.
-- `tests/`: protocol tests, and a bench that runs 2-4 copies on one PC as different fake Steam users
-  (`tests/fake_steam`, `tests/two_copies.ps1`).
-- `tools/build_dll.sh` builds the DLL (running the tests first); `tools/package.py <version>` makes `Online-Mod.zip`.
+- `frida/`: the mod itself, in JavaScript (Frida): Steam (`steam.js`), the wire format (`protocol.js`), the
+  online core (`native.js`), the lobby, the guest's view, votes, sound, lighting, updates (`src/modules/`).
+  In the game it runs inside the Frida Gadget, shipped as `dr_online.dll` (the name the feature pack's
+  bridge loads); see `frida/README.md`. No DLL of our own is built.
+- `Online Mod/`: the in-game installer, launcher and game scripts (`Steam Probe.ps1`: the launcher's Steam
+  check and the Steam Cloud transfer). `install.ps1`: the one-click installer.
+- `tests/`: protocol tests (`node tests/protocol.test.js`), and a bench that runs 2-4 copies on one PC as
+  different fake Steam users (`tests/fake_steam`, `tests/two_copies.ps1`).
+- `node frida/tools/bundle.js` makes `frida/dist/index.js`; `tools/package.py <version> --gadget <dll>` makes
+  `Online-Mod.zip`.
 - `docs/re/`: notes on the game's internals. `NEXT.md`: where work stands.
 
-Building needs Windows, Python, Zig 0.14.1 and the Steamworks SDK headers
+Building needs Node and Python, plus the 32-bit Windows Frida Gadget (`frida-gadget-<version>-windows-x86.dll`
+from Frida's releases) for packaging. Only the test-only fake Steam (`tests/fake_steam`) still needs Zig
+0.14.1 and the Steamworks SDK headers
 ([rlabrecque/SteamworksSDK@df2baab](https://github.com/rlabrecque/SteamworksSDK/tree/df2baabf574a738ef1ea90a7e89339107fc0a279/public/steam)).
 
 ![How the name was chosen](docs/how-it-got-its-name.png)

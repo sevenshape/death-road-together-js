@@ -14,7 +14,7 @@ const log = require('../log');
 const win = require('../win32');
 const { O, CHAR_BYTES, engineValid } = require('./characters');
 
-const Type = { MissionFrame: 11, MissionTiles: 12, MissionActors: 13, MissionEnd: 15, Appearance: 16, Resident: 17 }; // protocol.h
+const Type = { MissionFrame: 11, MissionTiles: 12, MissionActors: 13, MissionEnd: 15, Appearance: 16, Resident: 17 }; // protocol.js (checked by tests/protocol.test.js)
 const COLUMNS = 63, ROWS = 63, BATCH = 10, CAPACITY = 599;
 const THINGS = 0x9632e0, THING = 0x304;
 const ROOMS = 0x86dbc0, ROOM = 0x34, CURRENT_ROOM = 0x4d14b0, SPRITE_BASE = 0x86ca3c, TILE = 0x110;

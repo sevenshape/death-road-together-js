@@ -96,6 +96,29 @@ Done so far (one commit each, bench-checked):
   KEEP_FOCUS / DICE. Bench: lobby, invite, "Joined the party.", run, the guest draws the host's world
   (61 fps), run end; no errors in either copy. tools/build.py is stale (mouse_feature.c,
   steam_lobby_loopback.h); tools/build_dll.sh is the build.
+- 38: no DLL of ours (as dr2c-mod-loader does it: a Frida Gadget and a script). The Steam layer is
+  frida/src/steam.js: steam_api.dll's flat SteamAPI_* functions for the user, friends, matchmaking and
+  utils, and the networking interfaces (ISteamNetworkingSockets013 / Utils004) through their vtables
+  (thiscall; slots and struct offsets computed with Zig on the SDK headers, listed in steam.js); the
+  invite callback is an MSVC-layout callback object built in JS; the nonce from BCryptGenRandom.
+  frida/src/protocol.js is the wire format and the handshake (pure JS); tests/protocol.test.js ports
+  protocol_test.cpp to Node and checks every module's `const Type` against it. online-probe.exe is
+  `Online Mod/Steam Probe.ps1` (32-bit PowerShell, C# through Add-Type: the launcher's probe / host test and
+  the Steam Cloud transfer; the same JSON and exit codes; probe / host-test / cloud-account / cloud-status
+  compared with the old exe; cloud-pull / push not run against a real account). Loading: the overlay has
+  the Gadget itself as dr_online.dll (the name the feature pack's bridge LoadLibrary's),
+  dr_online.config and drt-online.js (tools/package.py --gadget). The Gadget runs the script after
+  LoadLibrary returns, so the bridge's GetProcAddress lookups miss at first and it retries at the run's
+  start; host.js can answer them (kernel32 and kernelbase GetProcAddress hooked, only for dr_online.dll's
+  handle), but only before the core has started, which in practice is never: the late lookups get nothing,
+  as the first ones did. Answering them (dr_online_start 1, and in a later run even 0 with the other four
+  answered) made the bridge reopen the host's road panel (0x4b4420) every ~3 s. Deleted: src/online/ (all), tools/build_dll.sh, build.py,
+  tests/protocol_test.cpp, the committed dr_online.dll and online-probe.exe. CI is Node (bundle, check,
+  protocol tests). C/C++ left: src/steam_entry.c (the committed steam-entry.exe) and the bench's fake Steam
+  (tests/fake_steam, test only). One JS host a process (DRT_JS_HOST = the pid), so the dev runner on a
+  folder with the Gadget doesn't start a second. Bench (Gadget mode): lobby, invite, "Joined the party.",
+  the run, the host sends the world (63-82 KB/s), the guest draws it (60 fps), back on the road; no errors
+  in either copy.
 
 **2026-12-04: Frida host, step 1 (`frida/`, see frida/README.md).** JavaScript now drives dr_online.dll
 instead of the feature pack's closed bridge: new exports `drt_claim_host/start/tick/key/stop/status`;

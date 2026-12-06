@@ -110,13 +110,17 @@ function Online-SyncSteamProfile([string]$root,[string]$game,[string]$save,[bool
     if(!(Get-ChildItem -Path (Join-Path $root 'config/cloud-*.ini') -File)){return ''}
     Push-Location -LiteralPath $game
     try{
-        $exe=Join-Path $game 'online-probe.exe'
-        $account=[string](& $exe --cloud-account)
+        # Steam Probe.ps1 (32-bit PowerShell: steam_api.dll is 32-bit) does the Steam side
+        $ps=Join-Path $env:SystemRoot 'SysWOW64\WindowsPowerShell\v1.0\powershell.exe'
+        if(!(Test-Path -LiteralPath $ps)){$ps='powershell.exe'}
+        $probe=Join-Path $root 'Steam Probe.ps1'
+        $steam={param($op,$id) $a=@('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',$probe,'-Op',$op,'-Game',$game);if($id){$a+=@('-Account',$id)};& $ps @a}
+        $account=([string](& $steam 'cloud-account')).Trim()
         if($LASTEXITCODE -ne 0 -or $account -cnotmatch '^[0-9]{17}$'){return 'skip'}
         if($expectedAccount -and $expectedAccount -ne $account){return 'skip'}
         $pref=Join-Path $root "config/cloud-$account.ini"
         if(!(Test-Path -LiteralPath $pref) -or !([IO.File]::ReadAllLines($pref) -contains 'Enabled=1')){return ''}
-        $transfer={param($op,$id) & $exe $op $id | Out-Null;return $LASTEXITCODE}
+        $transfer={param($op,$id) & $steam $op.TrimStart('-') $id | Out-Null;return $LASTEXITCODE}
         if(Online-CloudSync $root $save $account $after $transfer){return $account}
         return 'skip'
     }finally{Pop-Location}

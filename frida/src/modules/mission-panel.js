@@ -17,7 +17,7 @@ const log = require('../log');
 const win = require('../win32');
 
 const f = Math.fround;
-const Type = { MenuCommand: 18, MenuState: 19 }; // protocol.h (checked by the Node test)
+const Type = { MenuCommand: 18, MenuState: 19 }; // protocol.js (checked by tests/protocol.test.js)
 const Action = { OpenMenu: 1, CloseMenu: 2, SwapGear: 3, CarMenu: 4 };
 const Notice = { None: 0, Swapped: 1, TooFar: 2, Changed: 3, Locked: 4 };
 const NOTICE_NAMES = ['none', 'swapped', 'too far', 'changed', 'locked'];

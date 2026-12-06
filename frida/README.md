@@ -373,7 +373,7 @@ per-actor hooks, it is the kind of hot loop that is better left native.
 bridge's first `dr_online_start`. While it loads, `drt_gadget_pending()` is true: `host.js` then gives the
 core a start callback (`drt_set_js_start`) instead of hooking the bridge, and the core calls it on the main
 thread (it waits up to 10 s). No Gadget, a load failure or a script that throws: `online.log` says why and the
-native code runs. The exe is untouched. `spawn.py` sets `DRT_NO_GADGET`, so the dev runner is unchanged.
+native code runs. The exe is untouched. (Superseded in step 38: the Gadget itself is `dr_online.dll`; see "Build and run".)
 Bench and installed copy: the script is ready in ~60 ms, every module runs, Steam comes up.
 
 **Next steps (this repo):** everything but Steam networking moves to JS and the C++ copies are deleted,
@@ -409,12 +409,17 @@ Production (no Python): package with the Gadget, the 32-bit Windows build from F
 
 ```powershell
 node frida/tools/bundle.js
-python tools/package.py <version> --frida <path>\frida-gadget-<version>-windows-x86.dll
+python tools/package.py <version> --gadget <path>\frida-gadget-<version>-windows-x86.dll
 ```
 
-The overlay then has `drt-gadget.dll`, `drt-gadget.config` and `drt-online.js`; Setup puts them next to
-`dr_online.dll`, and a normal (Steam) launch runs the JS. `online.log` shows "JS host: Frida Gadget loaded
-and the script ready in N ms". Bench: `tests/two_copies.ps1 ... -Gadget <gadget.dll>`.
+No DLL of ours is built (step 38). The overlay has the Gadget itself as `dr_online.dll` (the name the
+feature pack's bridge loads), `dr_online.config` (the Gadget's config: run `drt-online.js` with V8) and
+`drt-online.js`; Setup puts them in the game folder, and a normal (Steam) launch runs the JS. The Gadget
+runs the script just after the bridge's `LoadLibrary` returns, so the bridge's
+`GetProcAddress("dr_online_*")` lookups find nothing and the game's first frame starts the core. host.js
+could answer them (kernel32 and kernelbase hooked) but only before the core starts: answering the bridge's
+late lookups at a run's start made it reopen the host's road panel in a loop. Bench: `tests/two_copies.ps1 ... -Gadget <gadget.dll>` (the
+default mode; `-Frida <repo>\frida` uses the dev runner).
 
 ## Files
 
@@ -432,6 +437,7 @@ and the script ready in N ms". Bench: `tests/two_copies.ps1 ... -Gadget <gadget.
   `src/modules/lobby-frame.js`: the title's lobby frame, cards and bots. `src/modules/progression.js`:
   unlocks and shared progress. `src/modules/crew.js`: the road crew roster. `src/modules/rare-library.js`: the rare library. `src/modules/mission-send.js`: the host's mission send. `src/modules/mission-receive.js`: the mission's packets and the seat tick. `src/modules/mission-tick.js`: the mission's per-frame work.
 - `tools/bundle.js`: bundler (works for both the dev runner and dr2c-mod-loader's nested mods).
-- `tools/spawn.py`: dev runner (sets `DRT_NO_GADGET`).
-- Production: `src/online/online.cpp` `load_gadget` / `drt_gadget_pending` / `drt_set_js_start`,
-  `tools/package.py --frida`, `Online Mod/Sync Online.ps1` (copies the three files).
+- `tools/spawn.py`: dev runner.
+- Production: `src/host.js` (answers the bridge's lookups), `tools/package.py --gadget`,
+  `Online Mod/Sync Online.ps1` (copies the three files). `src/steam.js`: Steam (was `online.cpp`);
+  `src/protocol.js`: the wire format (was `protocol.h`, tested by `tests/protocol.test.js`).

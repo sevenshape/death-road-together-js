@@ -15,7 +15,7 @@
 const log = require('../log');
 const vm = require('../vm');
 
-const Type = { LobbyRules: 26 }; // protocol.h (checked by the Node test)
+const Type = { LobbyRules: 26 }; // protocol.js (checked by tests/protocol.test.js)
 const MAX_FEATURES = 16, RULES_BYTES = 6 + 2 * MAX_FEATURES;
 const DEFAULT_SECONDS = 15;
 const clamp = (v, lo, hi) => (v < lo ? lo : hi < v ? hi : v);

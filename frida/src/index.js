@@ -1,6 +1,7 @@
 'use strict';
 // Death Road Together, Frida host. Runs inside the game process, either
-//  - injected by the dev runner (tools/spawn.py) at process start, or
+//  - injected by the dev runner (tools/spawn.py) at process start,
+//  - in production, inside the Frida Gadget installed as dr_online.dll (dr_online.config runs drt-online.js), or
 //  - as a nested mod of dr2c-mod-loader (mods/death-road-together/index.js; the loader passes `mod`).
 
 const log = require('./log');

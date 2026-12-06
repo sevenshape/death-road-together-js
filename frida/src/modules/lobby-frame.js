@@ -16,8 +16,8 @@ const { occupied, isBot, editable } = require('./party-words');
 const { applyCharacter, engineValid, IMAGE_BYTES } = require('./characters');
 const draw = require('../draw');
 
-const Type = { Activity: 8 }; // protocol.h
-const Road = { Unavailable: 0, Driving: 1, Paused: 2 }; // online.cpp RoadState
+const Type = { Activity: 8 }; // protocol.js (checked by tests/protocol.test.js)
+const Road = { Unavailable: 0, Driving: 1, Paused: 2 }; // the core's RoadState (native.js)
 const EDITOR_SCREEN = 0x4d1270, TURTLE = 0x4d10c0, TURTLE_BYTES = 96, PORTRAIT_RECORD = 255;
 const BUTTON_DEFAULT = 0x47acf0;
 

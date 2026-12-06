@@ -17,7 +17,7 @@ const win = require('../win32');
 const { guestRule } = require('./lobby-rules');
 const { describe, engineValid } = require('./characters');
 
-const Type = { Award: 9 }; // protocol.h (checked by the Node test)
+const Type = { Award: 9 }; // protocol.js (checked by tests/protocol.test.js)
 const MODE_COUNT = 0x7d1980, MODE_TABLE = 0x7ceda0, MODE_BYTES = 0x138, MODE_LOCKED = 0x130, MODE_SELECTED = 0xa3f6b8;
 const TITLE_SCREENS = [0x4d147c, 0x4d145c];
 const NAME = 0; // Character.name: the first field
