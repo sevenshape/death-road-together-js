@@ -581,9 +581,8 @@ static void guest_clock(){
 }
 // The host's world, drawn by the game's own mission renderer (world_mirror.h), camera on our survivor.
 static bool native_view(const Actor &hero,float w,float h){
-    static const bool off=getenv("DRTC_TEST_NO_WORLD")!=nullptr; // tests: the sketch renderer
     float x,y;int map;
-    if(off||!world::survivor(hero.id,x,y,map))return false;
+    if(!world::survivor(hero.id,x,y,map))return false; // (until the world arrives: the sketch below)
     world::write();
     world::smooth();
     // the camera on our survivor as it's shown (glided), not where the newest update put it
@@ -618,9 +617,6 @@ static bool native_view(const Actor &hero,float w,float h){
     guest_clock();
     draw_car_menu(w,h);
     const float ox=w*.5f-(x+pan_x)*scale,oy=h*.5f-(y+pan_y)*scale;
-    // (blood and decals are the game's own now; the old particle overlay drew loose sprites over them)
-    static const bool overlay=getenv("DRTC_TEST_PARTICLE_OVERLAY")!=nullptr; // tests
-    if(overlay)particle_draw(0,255,ox,oy,scale,light::have);
     if(replica.shown.header.spectator)spectator_hud(panel::freeze()||vote_showing());
     memcpy((void*)0x4d10c0,turtle,96);
     FN(0x47c7d0,void,void)();++rendered_frames;
@@ -677,7 +673,6 @@ static void render(){
             draw_sprite(id,0);++tiles;
         }
         if(layer!=3)continue;
-        particle_draw(0,3,ox,oy,scale,lit); // the host's blood and floor particles, under the people
         for(int i=0;i<s.header.count;i++){
             const auto &a=s.actors[i];if(a.room!=hero->room)continue;
             set_position(ox+a.x*.25f*scale,oy+(a.y-a.z)*.25f*scale,scale);
@@ -704,7 +699,6 @@ static void render(){
             }
         }
     }
-    particle_draw(4,255,ox,oy,scale,lit); // and the ones above them
     if(s.header.spectator)spectator_hud(panel::freeze()||vote_showing());
     memcpy((void*)0x4d10c0,turtle,96);
     FN(0x47c7d0,void,void)();++rendered_frames;rendered_tiles=tiles;rendered_zombies=zombies;
