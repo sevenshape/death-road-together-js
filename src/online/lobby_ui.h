@@ -44,93 +44,13 @@ static void layout_kick(bool full,float offset){
 }
 
 namespace text_size {
-// The Frida host (frida/src/modules/text-size.js) can own the preference, the Options page's slider and
-// the button gaps; the scaling wrappers below stay native (they run on every text draw).
+// frida/src/modules/text-size.js owns the preference, the Options page's slider, the button gaps and the
+// scaling of each text draw; the frame calls it through these. The level stays here for the spectator HUD.
 static struct {void (__cdecl *load)();void (__cdecl *options)();void (__cdecl *gaps)();} js;
-static bool native_only; // (diff checks: run the native version once)
-#include "../menu_layout.h"
+static int menu_scale_level=2;
 static int &level=menu_scale_level;
 static const float scales[]={.7f,.8f,.9f,1.f,1.1f,1.2f,1.3f};
-static void load(){if(js.load&&!native_only){js.load();return;}menu_scale_load(save_dir,"online-ui.ini");}
-static void options(){
-    if(js.options&&!native_only){js.options();return;}
-    auto b=menu_slider_find();
-    uint8_t *local=nullptr,*last=nullptr;
-    for(int i=0;i<*(int*)0x6ca2e0;i++){
-        auto control=btn(i);
-        switch(*(uintptr_t*)(control+0xe0)){
-        case 0x4d153c:
-            local=control;
-            if(*(const char**)(control+0xc8)==(const char*)0x4d7158)
-                *(const char**)(control+0xc8)="Controls";
-            break;
-        case 0x4d150c:last=control; [[fallthrough]];
-        case 0x4d151c:case 0x4d152c:
-            control[0xbd]=control[0xbe]=1;
-            // UVULA still paints disabled controls. Move their visual origin
-            // outside the viewport while keeping the native row geometry.
-            *(float*)(control+24)=-4.f*FN(0x404e00,float,void)();break;
-        }
-    }
-    if(b)return;
-    // Reuse the native controls row when another mod has left it available.
-    if(local&&last&&!local[0xbd]&&std::abs(*(float*)(local+20)-*(float*)(last+20))<1.f){
-        float sw=FN(0x404e00,float,void)(),sh=FN(0x404e20,float,void)();
-        float left=(*(float*)(local+16)-*(float*)(local+32)*.5f)/sw;
-        float right=(*(float*)(last+16)+*(float*)(last+32)*.5f)/sw;
-        float y=*(float*)(local+20)/sh,h=*(float*)(local+36)/sh;
-        float half=(right-left)*.5f;
-        // The stock heading's decorative frame overlaps the row border.
-        if(half>.2f&&free_area(left+half,y,2*half,h*.88f,local,b)){
-            if(!b)b=menu_slider_add();
-            if(b){
-                float width=half-.005f;
-                position(local,left+width*.5f,y,width,h);
-                position(b,right-width*.5f,y,width,h);return;
-            }
-        }
-    }
-    if(b)return;
-    // Prefer any unused area of the stock Options page, including modded layouts.
-    for(float y:{.94f,.06f,.87f,.13f,.80f,.20f,.73f,.27f,.66f,.34f,.59f,.41f,.52f}){
-        for(float x:{.80f,.20f,.5f}){
-            if(!free_area(x,y,.28f,.05f))continue;
-            if(auto control=menu_slider_add())position(control,x,y,.28f,.05f);
-            return;
-        }
-    }
-    // A completely filled layout still has space on the existing Fast Text row.
-    for(int i=0;i<*(int*)0x6ca2e0;i++){
-        auto row=btn(i);auto label=*(const char**)(row+0xc8);
-        if(!label||strcmp(label,"Fast Text"))continue;
-        auto extra=menu_slider_add();if(!extra)return;
-        float w=FN(0x404e00,float,void)(),h=FN(0x404e20,float,void)();
-        float x=*(float*)(row+16)/w,y=*(float*)(row+20)/h,width=*(float*)(row+32)/w,height=*(float*)(row+36)/h;
-        position(row,x-width*.25f,y,width*.49f,height);position(extra,x+width*.25f,y,width*.49f,height);return;
-    }
-}
-// Wrapped event bodies call back into the same text renderer. Apply the
-// preference once, and restore the game's drawing state after each batch.
-static bool drawing_scaled;
-template<class Draw> static int scaled(Draw draw){
-    if(drawing_scaled)return draw();
-    auto scale=(double*)0x4d10d8;double x=scale[0],y=scale[1];
-    drawing_scaled=true;scale[0]=x*scales[level];scale[1]=y*scales[level];
-    int result=draw();
-    scale[0]=x;scale[1]=y;drawing_scaled=false;return result;
-}
-static int label(void *font,const char *s,int align,int effect){
-    return scaled([&]{return FN(0x4038b0,int,void*,const char*,int,int)(font,s,align,effect);});
-}
-static int span(void *font,const char *s,int len,int align,int effect){
-    return scaled([&]{return FN(0x403630,int,void*,const char*,int,int,int)(font,s,len,align,effect);});
-}
-static int wrap(void *b,int event){
-    // Event 6 paints the button face at its native hit-box size. Only the
-    // label and its line wrapping use the player’s text preference.
-    if(event!=7)return FN(0x47ad50,int,void*,int)(b,event);
-    float &unit=*(float*)0x4d14ac,prior=unit;unit=prior*scales[level];
-    int result=scaled([&]{return FN(0x47ad50,int,void*,int)(b,event);});
-    unit=prior;return result;
-}
+static void load(){if(js.load)js.load();}
+static void options(){if(js.options)js.options();}
+static void menu_button_gaps(){if(js.gaps)js.gaps();}
 }

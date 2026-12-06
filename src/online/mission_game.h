@@ -268,10 +268,6 @@ static int follow_link(uint8_t *t,void *tile,int x,int y){
 static bool hook_sites(){
     struct Call {uintptr_t address,original,replacement;uint8_t opcode=0xe8;};
     Call calls[]={
-        {0x433068,0x47ad50,(uintptr_t)text_size::wrap},{0x433089,0x47ad50,(uintptr_t)text_size::wrap},
-        {0x432b00,0x47ad50,(uintptr_t)text_size::wrap},{0x432d29,0x47ad50,(uintptr_t)text_size::wrap},
-        {0x474b31,0x4038b0,(uintptr_t)text_size::label},{0x474b76,0x4038b0,(uintptr_t)text_size::label,0xe9},
-        {0x41bf58,0x403630,(uintptr_t)text_size::span},{0x41c0b7,0x4038b0,(uintptr_t)text_size::label},
         {0x4571eb,0x4525f0,(uintptr_t)thing_timer},
         {0x456bda,0x4468a0,(uintptr_t)actor_event},{0x456da6,0x4468a0,(uintptr_t)actor_event},
         {0x45ed74,0x44c9e0,(uintptr_t)input_poll},

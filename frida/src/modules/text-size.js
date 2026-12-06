@@ -6,8 +6,9 @@
 //    0-100 range to the seven sizes and save the choice;
 //  - every frame, the gaps between neighbouring buttons (so scaled labels don't touch) and the display
 //    mode captions.
-// The wrappers that scale each text draw stay native (they run on every draw); they read the level JS sets.
-// Test: DRT_CHECK_MENU=1 runs the native options layout and gaps too, from the same state, and compares.
+//  - the scaling of each text draw: 8 of the game's calls to its text functions (a button's label, a label,
+//    a span of text) are pointed here; each draws at the chosen size and puts the game's scale back
+//    (lobby_ui.h's text_size::label / span / wrap). DRT_PROFILE=1 logs how many a second.
 
 const log = require('../log');
 const win = require('../win32');
@@ -19,6 +20,12 @@ const Handler = { DisplayMode: 0x487490, Square1: 0x487580, Square2: 0x487610 };
 const Target = { Controls: 0x4d153c, Last: 0x4d150c, Hidden1: 0x4d151c, Hidden2: 0x4d152c };
 const STOCK_CONTROLS_LABEL = 0x4d7158;
 const BUTTONS = ptr(0x6ca300), COUNT = ptr(0x6ca2e0), BUTTON_BYTES = 0x150;
+const SCALES = [0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.3].map(f); // (floats, as the C++ multiplied by)
+const SCALE = ptr(0x4d10d8), UNIT = ptr(0x4d14ac);
+const Draw = { Wrap: 0x47ad50, Label: 0x4038b0, Span: 0x403630 };
+// the calls pointed at the wrappers: [call site, the function it calls, which wrapper, opcode (call / jmp)]
+const SITES = [[0x433068, Draw.Wrap, 'wrap'], [0x433089, Draw.Wrap, 'wrap'], [0x432b00, Draw.Wrap, 'wrap'], [0x432d29, Draw.Wrap, 'wrap'],
+    [0x474b31, Draw.Label, 'label'], [0x474b76, Draw.Label, 'label', 0xe9], [0x41bf58, Draw.Span, 'span'], [0x41c0b7, Draw.Label, 'label']];
 
 class TextSize {
     constructor(core) {
@@ -39,17 +46,58 @@ class TextSize {
         this.value = Memory.alloc(4); // the native slider's 0-100 value
         this.file = '';
         this.boxes = []; this.boxesCount = -1; // the gaps' memory of each button
-        this.check = !!win.getEnv('DRT_CHECK_MENU'); this.checked = { options: 0, gaps: 0 }; this.differences = { options: 0, gaps: 0 };
         const cb = (name, f2, ret, args, fallback) => new NativeCallback((...a) => {
             try { return f2(...a); } catch (e) { this.fail(name, e); return fallback; }
         }, ret, args, 'mscdecl');
         this.slider = cb('slider', (b, e) => this.onSlider(b, e), 'int', ['pointer', 'int'], 0);
         this.callbacks = [
             cb('load', () => this.load(), 'void', [], undefined),
-            cb('options', () => (this.check ? this.compare('options', () => this.core.textOptionsNative(), () => this.options()) : this.options()), 'void', [], undefined),
-            cb('gaps', () => (this.check ? this.compare('gaps', () => this.core.menuGapsNative(), () => this.gaps()) : this.gaps()), 'void', [], undefined),
+            cb('options', () => this.options(), 'void', [], undefined),
+            cb('gaps', () => this.gaps(), 'void', [], undefined),
         ];
         core.textClaim(...this.callbacks); // before drt_start
+        // the draw wrappers: a failure draws at the game's own size
+        const draw = {
+            wrap: new NativeFunction(ptr(Draw.Wrap), 'int', ['pointer', 'int'], 'mscdecl'),
+            label: new NativeFunction(ptr(Draw.Label), 'int', ['pointer', 'pointer', 'int', 'int'], 'mscdecl'),
+            span: new NativeFunction(ptr(Draw.Span), 'int', ['pointer', 'pointer', 'int', 'int', 'int'], 'mscdecl'),
+        };
+        this.draws = 0; this.drawing = false;
+        const wrapped = (name, ret, args, body) => new NativeCallback((...a) => {
+            this.draws++;
+            try { return body(...a); } catch (e) { this.fail(name, e); return draw[name](...a); }
+        }, ret, args, 'mscdecl');
+        this.wrappers = {
+            label: wrapped('label', 'int', ['pointer', 'pointer', 'int', 'int'], (font, s, align, effect) => this.scaled(() => draw.label(font, s, align, effect))),
+            span: wrapped('span', 'int', ['pointer', 'pointer', 'int', 'int', 'int'], (font, s, n, align, effect) => this.scaled(() => draw.span(font, s, n, align, effect))),
+            // event 6 paints the button's face at its own size; only the label (7) and its wrapping scale
+            wrap: wrapped('wrap', 'int', ['pointer', 'int'], (b, event) => {
+                if (event !== 7) return draw.wrap(b, event);
+                const prior = UNIT.readFloat();
+                UNIT.writeFloat(f(prior * SCALES[this.level()]));
+                try { return this.scaled(() => draw.wrap(b, event)); } finally { UNIT.writeFloat(prior); }
+            }),
+        };
+    }
+    // a wrapped draw calls back into the same text functions: scale once, and put the scale back after
+    scaled(drawIt) {
+        if (this.drawing) return drawIt();
+        const x = SCALE.readDouble(), y = SCALE.add(8).readDouble(), k = SCALES[this.level()];
+        this.drawing = true;
+        SCALE.writeDouble(x * k); SCALE.add(8).writeDouble(y * k);
+        try { return drawIt(); } finally { SCALE.writeDouble(x); SCALE.add(8).writeDouble(y); this.drawing = false; }
+    }
+    // point the game's calls at the wrappers (all or none: each must still call what it called)
+    hookDraws() {
+        for (const [at, target, , op = 0xe8] of SITES) {
+            const site = ptr(at);
+            if (site.readU8() !== op || site.add(5).add(site.add(1).readS32()).toUInt32() !== target) { log.warn(`text size: the draw call at ${site} is not the expected one; text stays at the game's size`); return; }
+        }
+        for (const [at, , name, op = 0xe8] of SITES) {
+            const site = ptr(at), to = this.wrappers[name];
+            Memory.patchCode(site, 5, code => { code.writeU8(op); code.add(1).writeS32(to.sub(site.add(5)).toInt32()); });
+        }
+        log.info(`text size: ${SITES.length} draw calls wrapped`);
     }
 
     fail(what, e) {
@@ -59,11 +107,17 @@ class TextSize {
     }
     bind() {}
     begin() {
+        this.hookDraws();
+        this.profile = !!win.getEnv('DRT_PROFILE'); this.drawsAt = Date.now();
         const at = parseInt(win.getEnv('DRTC_TEST_OPTIONS') || '', 10);
         this.testOptions = at > 0 ? Date.now() + at : 0;
     }
     // test: DRTC_TEST_OPTIONS=ms clicks the title's OPTIONS once, that long after start (as a click would)
     tick() {
+        if (this.profile && Date.now() - this.drawsAt >= 10000) {
+            log.info(`text size: ${Math.round(this.draws * 1000 / (Date.now() - this.drawsAt))} wrapped draws a second`);
+            this.draws = 0; this.drawsAt = Date.now();
+        }
         if (!this.testOptions || Date.now() < this.testOptions) return;
         this.testOptions = 0;
         for (let i = 0; i < this.count(); i++) {
@@ -110,8 +164,7 @@ class TextSize {
     count() { return COUNT.readS32(); }
     btn(i) { return BUTTONS.add(BUTTON_BYTES * i); }
     sliderFind() {
-        const native = this.core.menuSliderNative();
-        for (let i = 0; i < this.count(); i++) { const h = this.btn(i).add(0xe4).readPointer(); if (h.equals(this.slider) || h.equals(native)) return this.btn(i); }
+        for (let i = 0; i < this.count(); i++) { if (this.btn(i).add(0xe4).readPointer().equals(this.slider)) return this.btn(i); }
         return null;
     }
     sliderAdd() {
@@ -246,39 +299,6 @@ class TextSize {
             else if (fabs(f(box.ow - h)) < 1) h = w;
             if (w !== box.w || h !== box.h) { const b = this.btn(i); this.g.setW(b, w); this.g.setH(b, h); box.w = w; box.h = h; }
         }
-    }
-
-    // DRT_CHECK_MENU: the native step and this one from the same buttons; compare them
-    describe() {
-        const n = this.count(), out = [];
-        const native = this.core.menuSliderNative();
-        for (let i = 0; i < n; i++) {
-            const b = this.btn(i);
-            let handler = b.add(0xe4).readPointer();
-            handler = handler.equals(this.slider) || handler.equals(native) ? 'slider' : String(handler);
-            let label = null; try { const p = b.add(0xc8).readPointer(); label = p.isNull() ? null : p.readCString(); } catch (e) { label = null; }
-            out.push([b.add(16).readFloat(), b.add(20).readFloat(), b.add(24).readFloat(), b.add(0x20).readFloat(), b.add(0x24).readFloat(),
-                b.add(0xbd).readU8(), b.add(0xbe).readU8(), handler, label].join(','));
-        }
-        return out;
-    }
-    compare(what, native, js) {
-        const n = this.count(), before = BUTTONS.readByteArray(BUTTON_BYTES * Math.max(n, 1));
-        // the native step knows its own slider handler, not ours: show it ours as its own
-        const nativeSlider = this.core.menuSliderNative();
-        for (let i = 0; i < n; i++) { const h = this.btn(i).add(0xe4); if (h.readPointer().equals(this.slider)) h.writePointer(nativeSlider); }
-        native();
-        const expected = this.describe(), nativeCount = this.count();
-        BUTTONS.writeByteArray(before); COUNT.writeS32(n);
-        js();
-        const actual = this.describe();
-        this.checked[what]++;
-        const diff = [];
-        if (actual.length !== expected.length) diff.push(`count js ${actual.length} native ${nativeCount}`);
-        for (let i = 0; i < Math.min(actual.length, expected.length); i++) if (actual[i] !== expected[i]) diff.push(`button ${i}: js ${actual[i]} native ${expected[i]}`);
-        if (diff.length && ++this.differences[what] <= 5) log.warn(`${what} check ${this.checked[what]}: ${diff.slice(0, 4).join('; ')}`);
-        if (this.checked[what] % 600 === 0 || (what === 'options' && this.checked[what] <= 2))
-            log.info(`${what} check: ${this.checked[what]} compared, ${this.differences[what]} with differences`);
     }
 }
 

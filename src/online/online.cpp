@@ -1059,9 +1059,6 @@ extern "C" __declspec(dllexport) void __cdecl drt_text_claim(void *load,void *op
     text_size::js.load=(void(__cdecl*)())load;text_size::js.options=(void(__cdecl*)())options;text_size::js.gaps=(void(__cdecl*)())gaps;
 }
 extern "C" __declspec(dllexport) int *__cdecl drt_text_level(){return &text_size::menu_scale_level;}
-extern "C" __declspec(dllexport) void __cdecl drt_text_options_native(){text_size::native_only=true;text_size::options();text_size::native_only=false;}
-extern "C" __declspec(dllexport) void __cdecl drt_menu_gaps_native(){text_size::menu_button_gaps_native();}
-extern "C" __declspec(dllexport) void *__cdecl drt_menu_slider_native(){return (void*)text_size::menu_slider_event;}
 // The sound and light syncs (sound_sync.h, light_sync.h).
 extern "C" __declspec(dllexport) void __cdecl drt_sync_claim(void *sound_tick,void *sound_receive,void *sound_reset,void *light_tick,void *light_receive,void *light_reset){
     sound::js.tick=(void(__cdecl*)())sound_tick;sound::js.receive=(int(__cdecl*)(const uint8_t*,int))sound_receive;sound::js.reset=(void(__cdecl*)())sound_reset;

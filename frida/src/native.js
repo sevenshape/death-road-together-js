@@ -122,9 +122,6 @@ class OnlineCore {
         this.dialogueSeat = fn('drt_dialogue_seat', 'pointer', []);
         this.textClaim = fn('drt_text_claim', 'void', ['pointer', 'pointer', 'pointer']);
         this.textLevel = fn('drt_text_level', 'pointer', []);
-        this.textOptionsNative = fn('drt_text_options_native', 'void', []);
-        this.menuGapsNative = fn('drt_menu_gaps_native', 'void', []);
-        this.menuSliderNative = fn('drt_menu_slider_native', 'pointer', []);
         this.syncClaim = fn('drt_sync_claim', 'void', Array(6).fill('pointer'));
         this._syncState = fn('drt_sync', 'void', ['pointer']);
         this.characterClaim = fn('drt_character_claim', 'void', ['pointer', 'pointer', 'pointer']);
