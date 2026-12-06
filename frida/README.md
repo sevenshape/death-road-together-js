@@ -374,8 +374,8 @@ Bench and installed copy: the script is ready in ~60 ms, every module runs, Stea
 
 **Next steps (this repo):** everything but Steam networking moves to JS and the C++ copies are deleted,
 steps 26-37 in `NEXT.md` (step 24's "stays native" is reopened as step 35). Then Steam networking, on request.
-The `DRT_CHECK_*` switches above that compared JS with a native copy (TITLE, PARTY, RARE, PANEL) went with
-those copies (steps 31-32); their recorded results stand.
+The `DRT_CHECK_*` switches above that compared JS with a native copy (TITLE, PARTY, RARE, PANEL, CREW, MISSION) went with
+those copies (steps 31-33); their recorded results stand.
 
 What can't simply move: the feature pack (patched exe, `.drmod` code, closed `dr_rare_unlocks.dll`,
 its `.df` scripts) is another project's work that `party.df` and `script-edits.json` build on

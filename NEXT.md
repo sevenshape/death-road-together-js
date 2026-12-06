@@ -14,11 +14,12 @@ cloud storage. The order (each: port, parity check where it can be extracted, be
 - 30. vote_game.h's native rest: choice buttons, marks drawing, impact sounds, locked settings.
 - 31. mission_panel.h's native rest.
 - 32. party_game.h's native rest: roll, the run's setup, enter / restart run, game modes, the script words.
-- 33. mission_game.h's hooks and drawing: hook_sites (input, timers, events, follow, dialogue), the
-  replica and sketch renderer, native_view, the clock, the spectator HUD, the car menu drawing.
+- 33. mission_game.h's hooks: hook_sites (input, timers, events, follow, dialogue), and its native copies.
 - 34. mouse_feature.c (the feature pack's mouse aiming).
 - 35. world_mirror.h and light::apply / tile (step 24 measured up to ~13 ms a send in JS on the largest
-  map: needs a cheaper diff, e.g. 64-bit compares and only the units that can change).
+  map: needs a cheaper diff, e.g. 64-bit compares and only the units that can change), with the guest's
+  drawing that uses them (moved here from 33: render / native_view, the sketch renderer, the clock, the
+  spectator HUD, the car menu drawing, the replica's pan and mouse angle).
 - 36. The core's frame and dispatch: online_tick, packet routing by type, seats and party state, test
   switches, VM words, boot hook, keys, content catalog / fingerprint, the allowlist.
 - 37. Strip: C++ keeps only the Steam pieces above, with a small export surface for JS.
@@ -45,6 +46,15 @@ Done so far (one commit each, bench-checked):
   party-words.js now answers ops 28-33 (vote settings: lobby-rules.js; 31 mission_owned; 32) and labels
   5 / 7. DRT_CHECK_TITLE / PARTY / RARE and the *_native exports deleted. Bench: lobby + run + panel
   test, QA title EXTRA path PASS (and the known "rare portrait" stop on these copies).
+- 33: mission-hooks.js patches the game's 21 call sites and the world-update pointer itself (with_owner,
+  input_poll, read_human_input, dialogue, thing timers, actor events, links, new_actor's life counters,
+  the car-follow stub written with X86Writer, the panel's and the vote's hooks); cycle_weapon and the
+  car menu pick are JS. mission_game.h 1029 -> 478 lines: the hooks and the native copies of the tick,
+  receive, send (collect / frame / publish) and the crew are gone; DRT_CHECK_MISSION / CREW removed.
+  Measured (DRT_PROFILE, host in a location, 1 guest): ~3,700 hooked calls a second, 4-6 ms a second in
+  them (game work included): plain JS is enough. Bench: panel swap, the guest out of the car walking into
+  the exit raises the same LEAVING vote as the step 32 build (A/B). Fixed on the way: the world-update
+  pointer's page is the game's data, its protection is put back as it was (read-only hung the game).
 
 **2026-12-04: Frida host, step 1 (`frida/`, see frida/README.md).** JavaScript now drives dr_online.dll
 instead of the feature pack's closed bridge: new exports `drt_claim_host/start/tick/key/stop/status`;

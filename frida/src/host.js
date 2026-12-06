@@ -35,6 +35,7 @@ const { RareLibrary } = require('./modules/rare-library');
 const { MissionSend } = require('./modules/mission-send');
 const { MissionReceive } = require('./modules/mission-receive');
 const { MissionTick } = require('./modules/mission-tick');
+const { MissionHooks } = require('./modules/mission-hooks');
 
 function makeProfile() {
     const k32 = Process.getModuleByName('kernel32.dll');
@@ -74,7 +75,7 @@ function install() {
     // DRT_NATIVE_MODULES=Crew,Sync: those modules aren't made (so they claim nothing): the core keeps its native
     // code for them (for comparing; only modules no other module uses)
     const leftOut = (win.getEnv('DRT_NATIVE_MODULES') || '').split(',').map(x => x.trim()).filter(Boolean);
-    const classes = [Update, InviteCode, ReadyUp, VoteArt, VoteFlow, LobbyRules, TitleLayout, RunUi, MissionPanel, VoteUi, TextSize, Sync, Characters, PartyWords, Picker, LobbyFrame, QaTitle, Progression, Crew, RareLibrary, MissionSend, MissionReceive, MissionTick];
+    const classes = [Update, InviteCode, ReadyUp, VoteArt, VoteFlow, LobbyRules, TitleLayout, RunUi, MissionPanel, VoteUi, TextSize, Sync, Characters, PartyWords, Picker, LobbyFrame, QaTitle, Progression, Crew, RareLibrary, MissionSend, MissionReceive, MissionTick, MissionHooks];
     const modules = classes.filter(C => !leftOut.includes(C.name)).map(C => new C(core));
     if (leftOut.length) log.info(`left native: ${leftOut.join(', ')}`);
     // modules that drive others find them by name (vote-ui runs the vote's steps each tick)

@@ -722,7 +722,6 @@ static int online_start(const char *game,const char *save,int register_vm){
     clear_party();if(available&&game_mode)register_invites();
     if(game_mode)update::begin();
     if(game_mode){
-        if(!mission_install())log_line("Mission adapter unavailable for this executable.");
         if(!install_online_boot_hook())log_line("Online VM startup hook unavailable.");
         bind_online_vm();
     }
@@ -946,10 +945,8 @@ extern "C" __declspec(dllexport) void __cdecl drt_panel(DrtPanel *out){
 extern "C" __declspec(dllexport) void __cdecl drt_panel_claim_more(void **f){
     using namespace mission::panel;
     js.sample=(void(__cdecl*)())f[0];js.refresh=(void(__cdecl*)())f[1];js.reset=(void(__cdecl*)())f[2];js.project=(void(__cdecl*)())f[3];
-    js.restore=(void(__cdecl*)())f[4];js.native_menu=(int(__cdecl*)())f[5];js.shared=(int(__cdecl*)())f[6];js.open_menu=(void(__cdecl*)(int))f[7];
-    js.options_return=(void(__cdecl*)(int))f[8];js.refresh_menu=(void(__cdecl*)())f[9];js.key=(int(__cdecl*)(int))f[10];
-    js.swap_buttons=(void(__cdecl*)(void*,void*))f[11];js.focus=(int(__cdecl*)())f[12];js.popup=(void(__cdecl*)(int))f[13];
-    js.update_world=(void(__cdecl*)())f[14];
+    js.restore=(void(__cdecl*)())f[4];js.native_menu=(int(__cdecl*)())f[5];js.shared=(int(__cdecl*)())f[6];
+    js.refresh_menu=(void(__cdecl*)())f[9];js.key=(int(__cdecl*)(int))f[10]; // (7, 8, 11-14: the game's hooks, mission-hooks.js)
 }
 struct DrtPanelMore{int *character;uint64_t *follow_player;bool *crew_dirty,*background,*installed;void *guest_state;int *shown_slots,*shown_ids,*last_tab;};
 extern "C" __declspec(dllexport) void __cdecl drt_panel_more(DrtPanelMore *out){
@@ -971,7 +968,6 @@ extern "C" __declspec(dllexport) void __cdecl drt_crew(DrtCrew *out){
         int32_t(offsetof(CrewEntry,weapons)),int32_t(offsetof(CrewEntry,stacks)),int32_t(offsetof(CrewEntry,carried))};
 }
 extern "C" __declspec(dllexport) void *__cdecl drt_peer_last_crew(int i){return i>=0&&i<3?(void*)peers[i].last_crew:nullptr;}
-extern "C" __declspec(dllexport) void __cdecl drt_read_crew_native(int slot,drmission::CrewEntry *out){*out=mission::read_crew_native(slot);}
 extern "C" __declspec(dllexport) int __cdecl drt_pet_valid(int bank,int body){return mission::pet_valid(unsigned(bank),unsigned(body));}
 extern "C" __declspec(dllexport) int __cdecl drt_crew_stats_offset(){return int(offsetof(drmission::CrewEntry,stats));}
 extern "C" __declspec(dllexport) int __cdecl drt_follow_seat(int id){return id>0&&id<256?mission::follow_seat(id):-1;}
@@ -979,11 +975,16 @@ extern "C" __declspec(dllexport) const char *__cdecl drt_player_name(int seat){r
 extern "C" __declspec(dllexport) int __cdecl drt_peer_connected(int i){return i>=0&&i<3&&peers[i].connection!=0;}
 extern "C" __declspec(dllexport) int __cdecl drt_field_npc(int id){return mission::field_npc(id);}
 extern "C" __declspec(dllexport) uint8_t *__cdecl drt_crew_body(int id){return mission::crew_body(id);}
-extern "C" __declspec(dllexport) void __cdecl drt_car_menu_pick(int seat,int word){mission::car_menu_pick(seat,word);}
 extern "C" __declspec(dllexport) int __cdecl drt_in_mission(){return mission::panel::in_mission();}
 // a guest's mission link as the host sees it: has it a view, and of which location (epoch)
 extern "C" __declspec(dllexport) int __cdecl drt_peer_has_view(int i){return i>=0&&i<3&&peers[i].has_view;}
 extern "C" __declspec(dllexport) uint32_t __cdecl drt_peer_mission_epoch(int i){return i>=0&&i<3?peers[i].mission_epoch:0;}
+// mission-hooks.js: the hosting flag (read on every hooked call) and a guest's input if it's fresh
+extern "C" __declspec(dllexport) bool *__cdecl drt_hosting_flag(){return &hosting;}
+extern "C" __declspec(dllexport) int __cdecl drt_peer_fresh_input(int i,uint32_t epoch,drmission::Input *out){
+    if(i<0||i>2||!peers[i].connection||peers[i].input.epoch!=epoch||GetTickCount64()-peers[i].input_at>=350)return 0;
+    *out=peers[i].input;return 1;
+}
 extern "C" __declspec(dllexport) void __cdecl drt_peer_clear_input(int i){if(i>=0&&i<3){peers[i].input={};peers[i].input_at=0;}}
 // The vote's remaining UI (vote-ui.js) and the text size (text-size.js).
 extern "C" __declspec(dllexport) void __cdecl drt_vote_claim_ui(void *tick,void *clear_prompt,void *close_host,void *reset){
@@ -1089,7 +1090,6 @@ extern "C" __declspec(dllexport) int __cdecl drt_replica(int op,const void *body
 extern "C" __declspec(dllexport) void __cdecl drt_replica_header(drmission::Frame *out){*out=mission::replica.shown.header;}
 extern "C" __declspec(dllexport) void __cdecl drt_refresh_road_roster(int close){refresh_road_roster(close!=0);}
 extern "C" __declspec(dllexport) void __cdecl drt_mission_cycle_survivor(int seat){if(seat>=0&&seat<4)cycle_survivor(seat);}
-extern "C" __declspec(dllexport) void __cdecl drt_mission_cycle_weapon(int seat,int steps){if(seat>=0&&seat<4)mission::cycle_weapon(mission::survivor[seat],steps);}
 extern "C" __declspec(dllexport) int __cdecl drt_alive_on_team(int id){return mission::alive_on_team(id);}
 extern "C" __declspec(dllexport) void __cdecl drt_mission_read_team(){mission::read_team();}
 extern "C" __declspec(dllexport) void __cdecl drt_mission_assign_living(){mission::assign_living();}
@@ -1115,7 +1115,6 @@ extern "C" __declspec(dllexport) int __cdecl drt_mouse(int op){
 }
 // 1 replica control, 2 local weapon control
 extern "C" __declspec(dllexport) int __cdecl drt_mission_control(){return (mission::replica_control()?1:0)|(mission::local_weapon_control()?2:0);}
-extern "C" __declspec(dllexport) void __cdecl drt_cycle_weapon_actor(uint8_t *actor,int steps){mission::cycle_weapon(actor,steps);}
 // the panel: 0 refresh_menu, 1 reset, 2 refresh, 3 native_menu
 extern "C" __declspec(dllexport) int __cdecl drt_panel_op(int op){
     using namespace mission::panel;
@@ -1128,7 +1127,7 @@ extern "C" __declspec(dllexport) void *__cdecl drt_world_guest_things(){return w
 extern "C" __declspec(dllexport) void __cdecl drt_reconcile_team(int entering){mission::reconcile_team(entering!=0);}
 extern "C" __declspec(dllexport) int __cdecl drt_pointer_angle(){return mission::pointer_angle();}
 // the send through mission-send.js when it is there, else native; a guest's view ended
-extern "C" __declspec(dllexport) void __cdecl drt_mission_send(){if(mission::js_send.send)mission::js_send.send();else mission_send_native();}
+extern "C" __declspec(dllexport) void __cdecl drt_mission_send(){if(mission::js_send.send)mission::js_send.send();}
 extern "C" __declspec(dllexport) int __cdecl drt_mission_end_view(int i){return i>=0&&i<3&&mission::end_view(peers[i]);}
 // the shown frame's survivor of our seat (the replica's actors), 0 if none
 extern "C" __declspec(dllexport) int __cdecl drt_replica_hero(){
@@ -1152,12 +1151,6 @@ extern "C" __declspec(dllexport) void __cdecl drt_mission(DrtMission *o){
 }
 struct DrtMissionPeer{bool *has_view;uint32_t *mission_epoch;};
 extern "C" __declspec(dllexport) void __cdecl drt_mission_peer(int i,DrtMissionPeer *o){if(i>=0&&i<3)*o={&peers[i].has_view,&peers[i].mission_epoch};}
-extern "C" __declspec(dllexport) int __cdecl drt_mission_collect_native(drmission::Actor *out){
-    int n=mission::collect(false);memcpy(out,mission::outbound.actors,sizeof(drmission::Actor)*n);return n;
-}
-extern "C" __declspec(dllexport) int __cdecl drt_mission_frame_native(int seat,int n,drmission::Frame *h,drmission::TileRow *rows){
-    return seat>=0&&seat<4?mission::frame_native(seat,n,*h,rows):-1;
-}
 struct DrtVoteHost{drvote::Ballot *ballot;int *pending_choice;uint32_t *sequence;bool *resolving;};
 extern "C" __declspec(dllexport) void __cdecl drt_vote_host(DrtVoteHost *out){
     *out=DrtVoteHost{&eventvote::ballot,&eventvote::pending_choice,&eventvote::sequence,&eventvote::resolving};

@@ -93,10 +93,9 @@ class MissionSend {
             log.error(`mission send off: the core's layout differs (frame ${M.frameBytes}, row ${M.rowBytes}, actor ${M.actorBytes}, actors ${M.actorsBytes}, capacity ${M.capacity})`);
         }
         this.peers = [0, 1, 2].map(i => this.core.missionPeer(i));
-        this.checkEvery = Number(win.getEnv('DRT_CHECK_MISSION')) || 0; this.frame = 0; this.loggedAt = this.now();
+        this.loggedAt = this.now();
     }
     tick() {
-        if (!this.off && this.checkEvery && ++this.frame % this.checkEvery === 0) this.check();
         if (this.now() - this.loggedAt >= 10000) {
             this.loggedAt = this.now();
             const c = this.counts;
@@ -233,30 +232,6 @@ class MissionSend {
         this.counts.sends++; this.counts.ms += Date.now() - t0;
     }
 
-    // DRT_CHECK_MISSION=<frames> (host, in a location): the actors and each seat's frame, JS against native
-    check() {
-        if (!this.core.lobby().hosting || !this.core.modules.Progression.refs.missionActive.readU8()) return;
-        const mem = this.checkMem || (this.checkMem = { actors: Memory.alloc(CAPACITY * ACTOR), frame: Memory.alloc(FRAME), rows: Memory.alloc(ROWS * ROW) });
-        const diffs = [];
-        const js = this.collect(false), n = this.core.missionCollectNative(mem.actors);
-        const native = new Uint8Array(mem.actors.readByteArray(n * ACTOR));
-        if (n !== js.length) diffs.push(`actors js ${js.length} native ${n}`);
-        else for (let k = 0; k < n; k++) if (!same(js[k], native.subarray(k * ACTOR, (k + 1) * ACTOR))) { diffs.push(`actor ${k} (id ${js[k][0] | (js[k][1] << 8)})`); break; }
-        let views = 0, tiles = 0;
-        for (let seat = 0; seat < 4; seat++) {
-            const h = this.view(seat, js.length), w = this.core.missionFrameNative(seat, js.length, mem.frame, mem.rows);
-            if (!h || w < 0) { if (!!h !== (w >= 0)) diffs.push(`seat ${seat} view js ${!!h} native ${w}`); continue; }
-            views++;
-            if (!same(frameBytes(h, ALL_ROWS), new Uint8Array(mem.frame.readByteArray(FRAME)))) diffs.push(`seat ${seat} frame`);
-            const rows = new Uint8Array(mem.rows.readByteArray(ROWS * ROW));
-            for (let y = 0; y < ROWS; y++) {
-                const r = h.tiles[y];
-                for (let k = 5; k < ROW; k += 2) if (r[k] | r[k + 1]) tiles++;
-                if (!same(r, rows.subarray(y * ROW, (y + 1) * ROW))) { diffs.push(`seat ${seat} row ${y}`); break; }
-            }
-        }
-        log.info(`mission check: ${js.length} actors, ${views} views (${tiles} tile layers), ${diffs.length ? diffs.length + ' differ: ' + diffs.slice(0, 4).join('; ') : '0 differ'}`);
-    }
 }
 
 module.exports = { MissionSend, buildRows, frameBytes, coordinate, Type, A, F, ACTOR, FRAME, ROW, ACTORS };

@@ -88,7 +88,7 @@ class MissionTick {
             mouse(Mouse.pollKeys);
             if (localRaid) {
                 const lobby = core.lobby().lobby;
-                core.cycleWeaponActor(!lobby.equals(0) ? this.survivor(0) : this.g.firstActor(0), mouse(Mouse.takeSteps));
+                core.modules.MissionHooks.cycleWeapon(!lobby.equals(0) ? this.survivor(0) : this.g.firstActor(0), mouse(Mouse.takeSteps));
             }
         } else mouse(Mouse.clearButtons);
         const l = core.lobby(), run = this.run;

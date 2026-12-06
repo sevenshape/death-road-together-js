@@ -72,6 +72,8 @@ module.exports = function addRest(MissionPanel) {
         },
 
         get m() { return this._m || (this._m = this.core.panelMore()); },
+        // the callbacks mission-hooks.js puts at the game's call sites (the rest table's order)
+        hookTargets() { const r = this.rest; return { optionsReturn: r[8], swapButtons: r[11], focus: r[12], popup: r[13], updateWorld: r[14] }; },
         hosting() { return this.core.lobby().hosting; },
         isOpened() { return !!this.p.opened.readU8(); },
         setOpened(v) { this.p.opened.writeU8(v ? 1 : 0); },

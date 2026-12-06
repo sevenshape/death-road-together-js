@@ -107,7 +107,7 @@ class MissionReceive {
         case Type.CrewEntry: {
             const crew = this.core.modules.Crew;
             if (crew) return crew.receive(b.slice(0, crew.L.entryBytes));
-            return this.core.receiveCrewNative(raw) !== 0;
+            return false;
         }
         case Type.Appearance: {
             const seat = b[0], look = b.slice(1, 1 + CHAR_BYTES);
@@ -158,7 +158,7 @@ class MissionReceive {
             if (v.buttons & 8) this.core.cycleSurvivor(seat);
             else if (v.weaponSteps && !(panel & 2)) {
                 const s = this.survivor(seat);
-                if (!s.isNull() && s.add(0x148).readS32() === this.character(seat)) this.core.cycleWeapon(seat, v.weaponSteps);
+                if (!s.isNull() && s.add(0x148).readS32() === this.character(seat)) this.core.modules.MissionHooks.cycleWeapon(s, v.weaponSteps);
             }
             v.weaponSteps = 0; // (each reliable input applied once, never during held-input polling)
             v.buttons &= 7;

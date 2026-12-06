@@ -135,7 +135,7 @@ class MissionPanel {
             if (!lobby.hosting || !validCommand(cmd) || !linkEpoch || cmd.epoch > linkEpoch) return false;
             const epoch = this.p.epoch.readU32(), active = !!this.p.active.readU8(), hasView = this.core.peerHasView(peer);
             if (cmd.action === Action.CarMenu) {
-                if (active && hasView && cmd.epoch === epoch) this.core.carMenuPick(1 + peer, cmd.target);
+                if (active && hasView && cmd.epoch === epoch) this.core.modules.MissionHooks.carMenuPick(1 + peer, cmd.target);
                 return true;
             }
             if (active && hasView && cmd.epoch === epoch && (cmd.action !== Action.SwapGear || (this.core.inMission() && !this.core.voteShowing())))

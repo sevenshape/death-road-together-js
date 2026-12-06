@@ -87,7 +87,6 @@ class OnlineCore {
         this._panel = fn('drt_panel', 'void', ['pointer']);
         this._fieldNpc = fn('drt_field_npc', 'int', ['int']);
         this.crewBody = fn('drt_crew_body', 'pointer', ['int']);
-        this.carMenuPick = fn('drt_car_menu_pick', 'void', ['int', 'int']);
         this._inMission = fn('drt_in_mission', 'int', []);
         this._peerHasView = fn('drt_peer_has_view', 'int', ['int']);
         this.peerMissionEpoch = fn('drt_peer_mission_epoch', 'uint32', ['int']);
@@ -99,6 +98,8 @@ class OnlineCore {
         this.followSeat = fn('drt_follow_seat', 'int', ['int']);
         this.playerName = fn('drt_player_name', 'pointer', ['int']);
         this._peerConnected = fn('drt_peer_connected', 'int', ['int']);
+        this.hostingFlag = fn('drt_hosting_flag', 'pointer', []);
+        this._peerFreshInput = fn('drt_peer_fresh_input', 'int', ['int', 'uint32', 'pointer']);
         this.crewStatsOffset = fn('drt_crew_stats_offset', 'int', []);
         this.voteClaimUi = fn('drt_vote_claim_ui', 'void', Array(4).fill('pointer'));
         this._diceState = fn('drt_dice_state', 'void', ['pointer']);
@@ -131,7 +132,6 @@ class OnlineCore {
         this.crewClaim = fn('drt_crew_claim', 'void', ['pointer', 'pointer', 'pointer']);
         this._crew = fn('drt_crew', 'void', ['pointer']);
         this.peerLastCrew = fn('drt_peer_last_crew', 'pointer', ['int']);
-        this.readCrewNative = fn('drt_read_crew_native', 'void', ['int', 'pointer']);
         this.rareClaim = fn('drt_rare_claim', 'void', ['pointer']);
         this.missionSendClaim = fn('drt_mission_send_claim', 'void', ['pointer']);
         this.missionReceiveClaim = fn('drt_mission_receive_claim', 'void', ['pointer', 'pointer']);
@@ -142,7 +142,6 @@ class OnlineCore {
         this.setJsStart = opt('drt_set_js_start', 'void', ['pointer']);
         this.mouse = fn('drt_mouse', 'int', ['int']);
         this.missionControl = fn('drt_mission_control', 'int', []);
-        this.cycleWeaponActor = fn('drt_cycle_weapon_actor', 'void', ['pointer', 'int']);
         this.panelOp = fn('drt_panel_op', 'int', ['int']);
         this.worldHost = fn('drt_world_host', 'void', ['uint32']);
         this.worldGuestThings = fn('drt_world_guest_things', 'pointer', []);
@@ -157,7 +156,6 @@ class OnlineCore {
         this.replicaHeader = fn('drt_replica_header', 'void', ['pointer']);
         this.refreshRoadRoster = fn('drt_refresh_road_roster', 'void', ['int']);
         this.cycleSurvivor = fn('drt_mission_cycle_survivor', 'void', ['int']);
-        this.cycleWeapon = fn('drt_mission_cycle_weapon', 'void', ['int', 'int']);
         this.aliveOnTeam = fn('drt_alive_on_team', 'int', ['int']);
         this.readTeam = fn('drt_mission_read_team', 'void', []);
         this.assignLiving = fn('drt_mission_assign_living', 'void', []);
@@ -167,11 +165,8 @@ class OnlineCore {
         this.peerSetInput = fn('drt_peer_set_input', 'void', ['int', 'pointer']);
         this.peerLastLiving = fn('drt_peer_last_living', 'pointer', ['int']);
         this.validInputNative = fn('drt_valid_input', 'int', ['pointer']);
-        this.receiveCrewNative = fn('drt_receive_crew', 'int', ['pointer']);
         this._mission = fn('drt_mission', 'void', ['pointer']);
         this._missionPeer = fn('drt_mission_peer', 'void', ['int', 'pointer']);
-        this.missionCollectNative = fn('drt_mission_collect_native', 'int', ['pointer']);
-        this.missionFrameNative = fn('drt_mission_frame_native', 'int', ['int', 'int', 'pointer', 'pointer']);
         log.info(`dr_online.dll at ${this.module.base} (${this.module.path})`);
     }
 
@@ -250,6 +245,8 @@ class OnlineCore {
             shownSlots: at(6), shownIds: at(7), lastTab: at(8) };
     }
     peerConnected(i) { return this._peerConnected(i) !== 0; }
+    // a guest's input into out if it's fresh (connected, this location, under 350 ms old)
+    peerFreshInput(i, epoch, out) { return this._peerFreshInput(i, epoch, out) !== 0; }
     // what describe / apply need (struct DrtCharacters: 6 fields)
     // the party's state in the core (struct DrtParty): the seats, the selected / draft seat, a picked game
     // mode's start time, the award counters, our Steam ID

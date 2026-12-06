@@ -16,7 +16,6 @@ static int character[4];
 static bool roster_started;
 static int remote_living=-1;
 static uint8_t *survivor[4];
-static int polling_seat;
 namespace panel {
 static bool opened;
 static MenuState view{};
@@ -26,24 +25,12 @@ static void refresh();
 static bool native_menu();
 static void refresh_menu();
 static bool background;
-static int world_buttons(int mode){return background?0:FN(0x4794d0,int,int)(mode);}
-static int world_start(int who){return background?0:FN(0x4751a0,int,int)(who);}
-static int world_key(int key){return background?0:FN(0x477a90,int,int)(key);}
-static void swap_buttons(void*,void*);
-static void options_return(int original);
-static void open_menu(int);
 static bool in_mission(){return state()==0x4d1400||native_menu();}
 static bool receive(Peer&,const drnet::Packet&);
 static bool key(int);
-static bool install();
-static int focus();
-static void popup(int);
 }
 static uint64_t sent_at,input_at;
 static Receiver replica;
-static Scene outbound;
-struct PublishedTiles {uint8_t room;TileRow rows[Rows];};
-static PublishedTiles published_tiles[4];
 static int sprites(){return FN(0x406960,int,void)();}
 static uint8_t *thing(int id){return (uint8_t*)0x9632e0+id*0x304;}
 static int seat_of(uint8_t *t){
@@ -53,44 +40,15 @@ static int seat_of(uint8_t *t){
 static int vote_buttons(int);
 // Run game script with "player" being another survivor (a guest's): the script word reads the followed
 // player slot, 0x9e20e8[0x9e223c]; it's swapped for the one call and put back.
-static void as_player(uint8_t *who,const char *script){
-    int idx=*(int*)0x9e223c;if(idx<0||idx>3)idx=0;
-    auto slot=(uint8_t**)0x9e20e8+idx;auto keep=*slot;
-    *slot=who;eval_local(script);*slot=keep;
-}
 static uint16_t mission_car; // the location's vehicle (a survivor's .inside_id at the start)
 // Each player has their own car menu (the game's is the host's own). Its items, as the game builds them
 // (car-logic.df car-menu-setup): LET'S BOOGIE (get out) while the car has just arrived (.anim.state -2),
 // START THE CAR (state 0) or FLOOR IT!, HONK, GET OUT. Like the game's, it only works while the car is
 // slow (|vel.x| <= 1): not while it drives in.
-static const char *car_words[4]={"car-get-out","car-start","car-go","car-honk"};
-static int car_menu_items(const uint8_t *car,int *word,const char **label,bool arriving){
-    int n=0;int8_t st=int8_t(car[0x23a]);
-    // the game builds its menu once as the car pulls in (LET'S BOOGIE then); a guest's shows it until the
-    // guest has been out once
-    if(st==-2||arriving){word[n]=0;label[n++]="LET'S BOOGIE";}
-    if(st==0){word[n]=1;label[n++]="START THE CAR";}else{word[n]=2;label[n++]="FLOOR IT!";}
-    word[n]=3;label[n++]="HONK";word[n]=0;label[n++]="GET OUT";
-    return n;
-}
-static bool car_menu_ready(const uint8_t *car){float vx;memcpy(&vx,car+0x38,4);return std::isfinite(vx)&&std::fabs(vx)<=1.f;}
 // host: a guest's pick, run as that guest (GET OUT gets only that guest out; bots following it go too)
-static void car_menu_pick(int seat,int word){
-    if(seat<1||seat>3||word<0||word>3)return;auto t=survivor[seat];if(!t)return;
-    unsigned v=field(t,0x54);if(!v||v>=600)return;auto car=thing(v);
-    if(field(car,0)!=v||!car_menu_ready(car))return;
-    as_player(t,car_words[word]);
-    char l[64];snprintf(l,sizeof(l),"P%d car menu: %s",seat+1,car_words[word]);log_line(l);
-}
 // players' own survivors don't copy their leader in and out of the car (the follower logic, 0x4694a0:
 // a follower gets in when its leader is in, out when it's out): only the bots do
 static unsigned follow_skips;
-extern "C" int __cdecl dr_player_survivor(uint8_t *t){bool p=active&&hosting&&t&&seat_of(t)>=0;if(p)++follow_skips;return p;}
-__attribute__((naked)) static void follow_car_stub(){
-    __asm__ volatile(
-        "push %eax\n push %ecx\n push %edx\n push %edx\n call _dr_player_survivor\n add $4,%esp\n"
-        "test %eax,%eax\n pop %edx\n pop %ecx\n pop %eax\n jnz 1f\n push $0x4694a0\n ret\n 1: ret\n");
-}
 static bool alive_on_team(int id);
 // Store the chosen player identity against the campaign character, so changing
 // seats or switching controlled bodies cannot transfer another NPC's orders.
@@ -108,203 +66,10 @@ static int follow_seat(int id){
     }
     return first;
 }
-static uint8_t *new_actor(int kind){
-    auto t=FN(0x452710,uint8_t*,int)(kind);
-    if(t){unsigned id=field(t,0);if(id&&id<=Capacity&&!++life[id])++life[id];}
-    return t;
-}
-static int input_poll(int pad,int mode,float *axes){
-    if(!polling_seat){
-        if(active&&hosting&&(panel::opened||!survivor[0])){axes[0]=axes[1]=0;return 0;}
-        return FN(0x44c9e0,int,int,int,float*)(pad,mode,axes);
-    }
-    const auto &p=peers[polling_seat-1];
-    Input v{};
-    if(p.connection&&p.input.epoch==epoch&&GetTickCount64()-p.input_at<350)v=p.input;
-    axes[0]=v.x/127.f;axes[1]=v.y/127.f;
-    return v.buttons;
-}
-template<class Action> static int with_owner(uint8_t *t,Action action){
-    if(!active||!hosting||!t)return action();
-    int seat=seat_of(t);
-    if(seat<0&&t[2]==1){
-        int id=*(int*)(t+0x148);
-        if(field_npc(id)){
-            seat=follow_seat(id);
-            if(seat>=0)field(t,0x2d4)=field(survivor[seat],0); // native .ai.followid
-        }
-    }
-    // Off-camera zombies must see the survivor occupying their own room.
-    if(t[2]==2&&survivor[0]&&survivor[0][4]!=t[4]){
-        for(int i=1;i<4;i++)if(survivor[i]&&survivor[i][4]==t[4]){seat=i;break;}
-    }
-    if(seat<1||!peers[seat-1].connection||!survivor[seat])return action();
-    auto &leader=*(uint8_t**)0x9e20e8;
-    auto &view=*(int*)0x9d6294, &pad=*(int*)0x9e223c;
-    auto oldLeader=leader;int oldView=view,oldPad=pad;
-    float camera[9];memcpy(camera,(void*)0xa10340,sizeof(camera));
-    auto owner=survivor[seat];leader=owner;pad=0;view=owner[4];
-    memcpy((void*)0xa10340,owner+0x2c,2*sizeof(float));
-    int previousSeat=polling_seat;polling_seat=seat;
-    int result=action();
-    polling_seat=previousSeat;leader=oldLeader;view=oldView;pad=oldPad;
-    memcpy((void*)0xa10340,camera,sizeof(camera));
-    return result;
-}
 // A native CYOA choice executes after the interaction returns. Keep its
 // initiating survivor for the lifetime of this dialogue, including result pages.
-static int dialogue_seat=-1,dialogue_character;
-static uint32_t dialogue_epoch;
-static void open_dialogue(uint8_t *target,uint8_t *hero){
-    with_owner(hero,[&]{FN(0x4555a0,void,uint8_t*,uint8_t*)(target,hero);return 0;});
-    dialogue_seat=seat_of(hero);dialogue_epoch=epoch;
-    dialogue_character=*(int*)(hero+0x148);
-}
-static void dialogue_choice(void *handler){
-    auto execute=[&]{FN(0x48fa50,void,void*)(handler);return 0;};
-    if(!hosting||!active||dialogue_epoch!=epoch||dialogue_seat<1||dialogue_seat>=4){execute();return;}
-    auto hero=survivor[dialogue_seat];
-    if(!hero||!peers[dialogue_seat-1].connection||*(int*)(hero+0x148)!=dialogue_character)return;
-    int previous=FN(0x47d2e0,int,int)(hero[4]);
-    with_owner(hero,execute);
-    FN(0x47d2e0,int,int)(previous);
-}
+static int dialogue_seat=-1; // (mission-hooks.js: the seat whose dialogue is open)
 // The engine dispatches expired thing timers separately from actor updates.
-static int thing_timer(uint8_t *t,uint8_t *other,int event,void *handler,int flags){
-    auto execute=[&]{return FN(0x4525f0,int,uint8_t*,uint8_t*,int,void*,int)(t,other,event,handler,flags);};
-    if(!t||t[2]!=2)return execute();
-    return with_owner(t,[&]{
-        int result=execute();
-        return result;
-    });
-}
-static int actor_event(uint8_t *t,int event,void *other){
-    return with_owner(t,[&]{return FN(0x4468a0,int,uint8_t*,int,void*)(t,event,other);});
-}
-static uint8_t *dialogue_target(uint8_t *hero){
-    auto target=FN(0x45b9b0,uint8_t*,uint8_t*,int)(hero,8);
-    if(target&&target[4]==hero[4])return target;
-    // The local player has a native interaction cursor. Find a guest's
-    // nearby resident using the same game-owned distance and activity checks.
-    float nearest=16.f*16.f;
-    target=nullptr;
-    for(int id=1;id<=Capacity;id++){
-        auto npc=thing(id);
-        if(field(npc,0)!=id||npc[2]!=1||npc[4]!=hero[4]||seat_of(npc)>=0||!*(void**)(npc+0x94))continue;
-        float dx=*(float*)(npc+0x2c)-*(float*)(hero+0x2c),dy=*(float*)(npc+0x30)-*(float*)(hero+0x30);
-        float distance=dx*dx+dy*dy;
-        bool touching=distance<=100.f&&
-            int(*(float*)(npc+0x2c)/16)==int(*(float*)(hero+0x2c)/16)&&
-            int(*(float*)(npc+0x30)/16)==int(*(float*)(hero+0x30)/16);
-        if(distance<=nearest&&(touching||FN(0x45b800,int,void*,void*,int,int)(hero,npc,8,0))){
-            target=npc;nearest=distance;
-        }
-    }
-    return target;
-}
-static void read_human_input(uint8_t *t){
-    int seat=active&&hosting?seat_of(t):-1;
-    if(seat<1||!peers[seat-1].connection){FN(0x45ea80,void,uint8_t*)(t);return;}
-    // Human input can take the follower-AI branch even inside a player
-    // update. Supply the same bounded intent fields consumed by human_update.
-    auto &p=peers[seat-1];Input v{};
-    if(!(panel::view.opened&(1u<<seat))&&p.input.epoch==epoch&&GetTickCount64()-p.input_at<350)v=p.input;
-    memcpy(t+0x174,t+0x16c,8);memcpy(t+0x264,t+0x260,4);
-    *(uint32_t*)(t+0x260)=v.buttons;
-    float x=v.x/127.f,y=v.y/127.f,mag=std::sqrt(x*x+y*y);
-    if(mag>1){x/=mag;y/=mag;}
-    *(float*)(t+0x16c)=x;*(float*)(t+0x170)=y;t[0x90]=0;
-    if(x||y)*(float*)(t+0x158)=FN(0x41d4e0,float,float,float)(x,y);
-    // Native Use is bit 4. The current target contributes its eligible flags
-    // during human_update, and the native handler consumes exactly one item.
-    const auto pressed=v.buttons&~*(uint32_t*)(t+0x264);
-    const bool interact=(pressed&4)!=0;
-    if(interact&&!field(t,0x54)&&mission_car){
-        auto car=thing(mission_car);
-        float dx=*(float*)(car+0x2c)-*(float*)(t+0x2c),dy=*(float*)(car+0x30)-*(float*)(t+0x30);
-        if(field(car,0)==mission_car&&car[4]==t[4]&&dx*dx+dy*dy<40.f*40.f){
-            as_player(t,"mission.vehicle@ cyoa-car");
-            char l[48];snprintf(l,sizeof(l),"P%d got in the vehicle",seat+1);log_line(l);
-            return;
-        }
-    }
-    if(interact){
-        *(uint32_t*)(t+0x270)=0x8000a1feu;
-        *(uint32_t*)(t+0x274)=*(uint32_t*)0x530320;
-        if(auto target=dialogue_target(t)){
-            *(uint32_t*)(t+0x270)=0;
-            open_dialogue(target,t);
-            return;
-        }
-    }
-    if(pressed&2){int flag=field(t,0x200)?0x4000:1;
-        FN(0x45e770,int,uint8_t*,int,int)(t,flag,0);*(int*)(t+0x270)=flag;}
-    if((x||y)&&!t[0x64]){
-        // Only consider the tile in touching distance in the direction of
-        // travel. The host resolves its link, door state and destination.
-        const int tx=int(std::floor((*(float*)(t+0x2c)+x*10)/16)),
-                  ty=int(std::floor((*(float*)(t+0x30)+y*10)/16));
-        int old=FN(0x47d2e0,int,int)(t[4]);
-        if(tx>=0&&ty>=0&&tx<FN(0x47d580,int,void)()&&ty<FN(0x47d590,int,void)()){
-            auto tile=FN(0x47d730,uint8_t*,int,int)(tx,ty);
-            if(tile[0]==15||tile[0]==16){
-                auto dir=(float*)0x4d6e60+2*(tile[0xfb]&3);
-                if(dir[0]*x+dir[1]*y>.5f){
-                    if(tile[0]==16&&tile[0xe8]==1){
-                        if(interact){*(uint32_t*)(t+0x270)=0;
-                            FN(0x4683e0,int,uint8_t*,void*,int,int)(t,tile,tx,ty);}
-                    }else if(tile[0]==15||int8_t(tile[0xe8])<=0){
-                        with_owner(t,[&]{return FN(0x454b20,int,uint8_t*,void*,int,int)(t,tile,tx,ty);});
-                    }
-                }
-            }
-        }
-        FN(0x47d2e0,int,int)(old);
-    }
-}
-static int follow_link(uint8_t *t,void *tile,int x,int y){
-    return with_owner(t,[&]{return FN(0x454b20,int,uint8_t*,void*,int,int)(t,tile,x,y);});
-}
-static bool hook_sites(){
-    struct Call {uintptr_t address,original,replacement;uint8_t opcode=0xe8;};
-    Call calls[]={
-        {0x4571eb,0x4525f0,(uintptr_t)thing_timer},
-        {0x456bda,0x4468a0,(uintptr_t)actor_event},{0x456da6,0x4468a0,(uintptr_t)actor_event},
-        {0x45ed74,0x44c9e0,(uintptr_t)input_poll},
-        {0x46b63f,0x4694a0,(uintptr_t)follow_car_stub},{0x46be44,0x4694a0,(uintptr_t)follow_car_stub},
-        {0x46716a,0x45ea80,(uintptr_t)read_human_input},
-        {0x457518,0x4794d0,(uintptr_t)panel::world_buttons},{0x457543,0x4751a0,(uintptr_t)panel::world_start},
-        {0x4b032f,0x478490,(uintptr_t)panel::options_return},
-        {0x457553,0x477a90,(uintptr_t)panel::world_key},{0x4b0b57,0x4b0350,(uintptr_t)panel::swap_buttons},
-        {0x4575b0,0x4051b0,(uintptr_t)panel::focus},{0x457563,0x48ae20,(uintptr_t)panel::popup},
-        {0x4b8457,0x454b20,(uintptr_t)follow_link,0xe9},{0x45519d,0x454b20,(uintptr_t)follow_link},
-        {0x4339a2,0x48fa50,(uintptr_t)dialogue_choice},
-        {0x4338b9,0x4794d0,(uintptr_t)vote_buttons},{0x433903,0x4794d0,(uintptr_t)vote_buttons},
-        {0x45c48b,0x452710,(uintptr_t)new_actor},{0x4c35f8,0x452710,(uintptr_t)new_actor}
-    };
-    DWORD protections[sizeof(calls)/sizeof(*calls)]{};
-    for(auto c:calls){
-        int32_t displacement;memcpy(&displacement,(void*)(c.address+1),4);
-        if(*(uint8_t*)c.address!=c.opcode||c.address+5+displacement!=c.original)return false;
-    }
-    unsigned locked=0;
-    for(auto c:calls){
-        if(!VirtualProtect((void*)c.address,5,PAGE_EXECUTE_READWRITE,&protections[locked]))break;
-        ++locked;
-    }
-    bool ok=locked==sizeof(calls)/sizeof(*calls)&&panel::install();
-    if(ok)for(auto c:calls){
-        uint32_t displacement=c.replacement-c.address-5;
-        memcpy((void*)(c.address+1),&displacement,4);
-        FlushInstructionCache(GetCurrentProcess(),(void*)c.address,5);
-    }
-    while(locked){--locked;DWORD old;VirtualProtect((void*)calls[locked].address,5,protections[locked],&old);}
-    return ok;
-}
-static int16_t coordinate(uint8_t *t,int offset){
-    float v;memcpy(&v,t+offset,4);
-    return std::isfinite(v)?int16_t(std::clamp(v*4.f,-32768.f,32767.f)):0;
-}
 static int road_team[8];
 static CrewEntry crew[8];
 static uint64_t next_crew;
@@ -370,49 +135,8 @@ static void reconcile_team(bool entering){
         character[0]=id;survivor[0]=local;
     }
 }
-// Frida port: frida/src/modules/mission-send.js does the host's 10 Hz send (collect, the looks, publish to each
-// guest) once claimed (drt_mission_send_claim); collect(false) and frame_native are for its check.
+// The host's 10 Hz send is frida/src/modules/mission-send.js (drt_mission_send_claim).
 static struct{void(__cdecl *send)();}js_send;
-static int collect(bool send=true){
-    int n=0,limit=sprites();
-    for(int id=1;id<=Capacity;id++){
-        auto t=thing(id);
-        if(field(t,0)!=id||t[4]>=200)continue;
-        // not shown on the host either: inside a vehicle (.inside_id), invisible or unseen
-        if((field(t,0x54)||t[0x13]||t[0x12])&&!(t[2]==1&&seat_of(t)>=0))continue; // (players' own survivors always go)
-        Actor a{};a.id=id;a.generation=life[id]?life[id]:1;a.room=t[4];
-        a.x=coordinate(t,0x2c);a.y=coordinate(t,0x30);a.z=coordinate(t,0x34);
-        a.facing=t[8]!=0;
-        if(t[2]==1){
-            int seat=seat_of(t);int ch=*(int*)(t+0x148);if(ch<1||ch>255)continue;
-            auto c=FN(0x428ae0,uint8_t*,int)(ch);
-            a.kind=seat>=0?1:4;a.seat=seat>=0?seat:0;a.step=std::min<unsigned>(2,t[0x152]);
-            if(field(c,0x96)){
-                unsigned bank=field(c,0x96),body=field(c,0xbc);
-                if(!pet_valid(bank,body))continue;
-                a.upper=bank;a.visual=body;
-            }else if(seat<0){
-                auto look=describe(c);if(!look.name[0]||!engine_valid(look))continue;
-                auto &r=residents[id];
-                static uint64_t resident_sent[Capacity+1];
-                // (and every 3 s again: a guest that missed it, or joined later, still gets the look)
-                if(send&&(r.epoch!=epoch||r.generation!=a.generation||memcmp(&look,&r.look,sizeof(look))||GetTickCount64()-resident_sent[id]>3000)){
-                    r={epoch,a.generation,look};resident_sent[id]=GetTickCount64();
-                    uint8_t wire[10+sizeof(Character)];drnet::wr32(wire,epoch);drnet::wr32(wire+4,a.generation);
-                    memcpy(wire+8,&a.id,2);memcpy(wire+10,&look,sizeof(look));
-                    broadcast(Type::Resident,wire,sizeof(wire));
-                }
-            }
-        }else if(t[2]==2){
-            a.kind=2;a.visual=field(t,0x14c);a.upper=t[0x14e];a.step=t[0x153]&1;a.pose=t[0x23a]&3;
-        }else{
-            a.kind=3;a.visual=field(t,0xd8)&0x3fff;
-            if(!a.visual||a.visual>=limit)continue;
-        }
-        outbound.actors[n++]=a;
-    }
-    return n;
-}
 static bool end_view(Peer &p){
     if(!p.has_view)return true;
     p.has_view=false;p.input={};p.input_at=0;
@@ -420,59 +144,6 @@ static bool end_view(Peer &p){
 }
 // The view seat gets (its own survivor's, else the first one's): the frame header and every tile row,
 // nothing kept. Returns the seat watched, or -1 (no view).
-static int frame_native(int seat,int n,Frame &h,TileRow *rows){
-    int watch=seat;
-    if(!survivor[seat]){for(watch=0;watch<4&&!survivor[watch];++watch){}}
-    if(watch==4||!n)return -1;
-    auto hero=survivor[watch];
-    const int old=FN(0x47d2e0,int,int)(hero[4]);
-    const int width=FN(0x47d580,int,void)(),height=FN(0x47d590,int,void)();
-    // Keep the window inside the map wherever possible. A room smaller than
-    // the window is sent once, even as its occupants move or enter by car.
-    const int left=std::clamp(int(std::floor(*(float*)(hero+0x2c)/16))-Columns/2,0,std::max(0,std::min(512,width)-Columns));
-    const int top=std::clamp(int(std::floor(*(float*)(hero+0x30)/16))-Rows/2,0,std::max(0,std::min(512,height)-Rows));
-    h=Frame{epoch,frame,int16_t(left),int16_t(top),uint16_t(n),hero[4],uint8_t(watch),uint8_t(watch!=seat),
-            uint16_t(std::clamp(width,1,512)),uint16_t(std::clamp(height,1,512))};
-    auto base=*(uint8_t**)0x86ca3c;
-    auto tileAtlas=**(uint8_t***)0x4d14b0;
-    int tileBase=int(((uintptr_t)tileAtlas-(uintptr_t)base)/32),limit=sprites();
-    for(int y=0;y<Rows;y++){
-        TileRow r{};r.number=frame;r.row=y;
-        for(int x=0;x<Columns;x++)if(left+x>=0&&left+x<width&&top+y>=0&&top+y<height){
-            auto tile=FN(0x47d730,uint8_t*,int,int)(left+x,top+y);
-            for(int layer=0;layer<5;layer++){
-                auto data=tile+10*layer;int index=int16_t(field(data,2));
-                int sprite=tileBase+index+data[4];
-                if(index>0&&sprite>0&&sprite<limit)r.sprite[x][layer]=sprite;
-            }
-        }
-        rows[y]=r;
-    }
-    FN(0x47d2e0,int,int)(old);
-    return watch;
-}
-static bool publish(Peer &p,int seat,int n){
-    Frame h{};static TileRow rows[Rows];
-    if(frame_native(seat,n,h,rows)<0)return end_view(p);
-    auto &last=published_tiles[seat];
-    const bool keyframe=!p.has_view||p.mission_epoch!=epoch||last.room!=h.room;
-    h.changed_rows=0;
-    for(int y=0;y<Rows;y++)if(keyframe||memcmp(last.rows[y].sprite,rows[y].sprite,sizeof(rows[y].sprite))){
-        h.changed_rows|=uint64_t(1)<<y;
-        last.rows[y]=rows[y];
-    }
-    bool ok=send_packet(p,Type::MissionFrame,&h,sizeof(h));
-    for(int y=0;y<Rows&&ok;y++)if(h.changed_rows&(uint64_t(1)<<y))
-        ok=send_packet(p,Type::MissionTiles,&last.rows[y],sizeof(TileRow));
-    last.room=h.room;p.mission_epoch=epoch;p.has_view=true;
-    for(int i=0;i<n&&ok;i+=Batch){
-        Actors a{};a.number=frame;a.count=std::min(n-i,Batch);
-        memcpy(a.values,outbound.actors+i,sizeof(Actor)*a.count);
-        ok=send_packet(p,Type::MissionActors,&a,sizeof(a));
-    }
-    return ok;
-}
-
 static void set_position(double x,double y,double scale){
     FN(0x409ca0,void,double,double)(x,y);FN(0x409ce0,void,double)(scale);
     FN(0x409c60,void,double)(0);FN(0x409d20,void,float,float,float,float)(1,1,1,1);
@@ -709,24 +380,6 @@ static bool local_weapon_control(){
     return (!lobby_id||(hosting&&active&&survivor[0]&&!panel::opened&&!vote_showing()&&!run_ending))&&
            state()==0x4d1400;
 }
-static void cycle_weapon(uint8_t *actor,int steps){
-    if(!actor||!steps||!actor[2]||field(actor,0x54)||FN(0x45c800,int,const void*)(actor)<=0)return;
-    auto ch=FN(0x45c500,uint8_t*,void*)(actor);
-    int slots=ch?FN(0x429b50,int,const void*)(ch):0;
-    if(slots<2||slots>3||actor[0x1a0]>=slots)return;
-    int target=(actor[0x1a0]+steps%slots+slots)%slots;
-    if(target==actor[0x1a0])return;
-    int previous=FN(0x47d2e0,int,int)(actor[4]);
-    with_owner(actor,[&]{
-        FN(0x463440,void,void*,int)(actor,target);
-        if(!FN(0x429b80,int,const void*,int)(ch,target)){
-            char label[32];snprintf(label,sizeof(label),"Empty slot %d/%d",target+1,slots);
-            FN(0x44f9a0,void,void*,const char*,int)(actor,label,0);
-        }
-        return 0;
-    });
-    FN(0x47d2e0,int,int)(previous);
-}
 static void clear_view(){
     pan_x=pan_y=0;pan_room=-1;dr_clear_mouse_buttons();
     bool exit_replica=game_mode&&!hosting&&
@@ -748,30 +401,8 @@ static unsigned living_seats(){
 // Frida port: frida/src/modules/mission-receive.js answers mission_receive and runs seat_tick once claimed
 // (drt_mission_receive_claim).
 static struct{int(__cdecl *receive)(int,int,const uint8_t*,int);void(__cdecl *seat_tick)();}js_receive;
-static void seat_tick(){
-    using namespace mission;
-    if(js_receive.seat_tick){js_receive.seat_tick();return;}
-    if(!party_active){
-        roster_started=false;remote_living=-1;
-        for(auto &p:peers)p.last_living=-1;
-        return;
-    }
-    if(!hosting&&road_names_dirty){refresh_road_roster(false);road_names_dirty=false;}
-    if(hosting){read_team();if(!active&&(in_shared_run||town_session))publish_crew();}
-    // Road events can happen before the first scavenging mission. Start
-    // checking seats as soon as the native starting party has been recruited.
-    if(hosting&&in_shared_run&&!roster_started){
-        for(int id:character)if(alive_on_team(id)){roster_started=true;break;}
-    }
-    if(hosting&&roster_started){
-        assign_living();
-        int mask=living_seats();
-        for(auto &p:peers)if(p.session.phase==drnet::Phase::Ready&&mask!=p.last_living){
-            uint8_t wire=uint8_t(mask);if(send_packet(p,Type::LivingSeats,&wire,1))p.last_living=mask;
-        }
-    }
-}
-static bool mission_install(){return mission::installed=mission::hook_sites();}
+static void seat_tick(){if(js_receive.seat_tick)js_receive.seat_tick();}
+static bool mission_install(){return mission::installed;} // (mission-hooks.js installs the hooks)
 static void mission_character(int seat,int id){
     if(seat>=0&&seat<4)mission::character[seat]=id;
 }
@@ -825,194 +456,12 @@ static bool mission_cycle_key(){
 }
 template<typename T> static T mission_value(const drnet::Packet &p){T v;memcpy(&v,p.body,sizeof(v));return v;}
 static bool mission_receive(Peer &p,const drnet::Packet &packet){
-    using namespace mission;
-    if(js_receive.receive)return js_receive.receive(int(&p-peers),int(packet.type),packet.body,int(packet.size))!=0;
-    if(!game_mode||!installed)return false;
-    if(packet.type==Type::LivingSeats){
-        if(hosting||packet.body[0]>15||!party_active)return false;
-        remote_living=packet.body[0];return true;
-    }
-    if(packet.type==Type::MenuCommand||packet.type==Type::MenuState)return panel::receive(p,packet);
-    if(packet.type==Type::MissionInput){
-        auto v=mission_value<Input>(packet);
-        if(!hosting||!valid_input(v)||(v.aim&&!dr_mouse_enabled())||(v.weapon_steps&&!dr_wheel_available())||!p.mission_epoch||v.epoch>p.mission_epoch)return false;
-        if(active&&alive_on_team(character[1+(&p-peers)])&&p.has_view&&v.epoch==epoch&&!vote_showing()&&panel::in_mission()&&!(panel::view.opened&(1u<<(1+(&p-peers))))){
-            int seat=int(&p-peers)+1;
-            if(v.buttons&8)cycle_survivor(seat);
-            else if(v.weapon_steps&&!panel::freeze()&&survivor[seat]&&*(int*)(survivor[seat]+0x148)==character[seat])
-                cycle_weapon(survivor[seat],v.weapon_steps);
-            v.weapon_steps=0; // Apply each reliable input once, never during held-input polling.
-            v.buttons&=7;p.input=v;p.input_at=GetTickCount64();
-        }
-        return true;
-    }
-    if(hosting||!party_active||(!guest_on_road&&!town_session))return false;
-    if(packet.type==Type::Resident){
-        Resident r{};r.epoch=drnet::rd32(packet.body);r.generation=drnet::rd32(packet.body+4);
-        uint16_t id;memcpy(&id,packet.body+8,2);memcpy(&r.look,packet.body+10,sizeof(r.look));
-        if(!id||id>Capacity||!r.epoch||r.epoch<p.mission_epoch||!r.generation||
-           !r.look.name[0]||!engine_valid(r.look))return false;
-        residents[id]=r;return true;
-    }
-    if(packet.type==Type::CrewEntry)return receive_crew(mission_value<CrewEntry>(packet));
-    if(packet.type==Type::Appearance){
-        unsigned seat=packet.body[0];Character look{};
-        memcpy(&look,packet.body+1,sizeof(look));
-        if(seat>=4||!seats[seat].id||!look.name[0]||!drnet::valid_character(look)||!engine_valid(look))return false;
-        appearance[seat]=look;return true;
-    }
-    if(packet.type==Type::MissionEnd){
-        if(mission_value<uint32_t>(packet)!=p.mission_epoch)return false;
-        clear_view();return true;
-    }
-    if(packet.type==Type::MissionFrame){
-        auto h=mission_value<Frame>(packet);
-        if(!replica.shown.header.number)refresh_road_roster(true);
-        if(!h.epoch||(p.mission_epoch&&h.epoch<p.mission_epoch))return false;
-        if(!replica.begin(h,local_slot()))return false;
-        p.mission_epoch=h.epoch;return true;
-    }
-    if(packet.type==Type::MissionTiles)return replica.tile(mission_value<TileRow>(packet),sprites());
-    if(packet.type==Type::MissionActors){
-        auto a=mission_value<Actors>(packet);if(a.count>Batch)return false;
-        for(int i=0;i<a.count;i++){auto &v=a.values[i];if((v.kind==1||v.kind==4)&&v.upper&&!pet_valid(v.upper,v.visual))return false;}
-        const auto previous_epoch=replica.shown.header.epoch;
-        if(!replica.actors(a,sprites()))return false;
-        // Native title/road effects can still be active when the first complete
-        // scene takes over. Stop those voices once, preserving local music and volume.
-        if(replica.shown.header.epoch!=previous_epoch){
-            FN(0x409160,int,const void*)(nullptr);
-        }
-        return true;
-    }
-    return false;
+    return js_receive.receive&&js_receive.receive(int(&p-peers),int(packet.type),packet.body,int(packet.size))!=0;
 }
 // The host's send every 100 ms (mission-send.js when claimed): the looks, then each guest's frame.
-static void mission_send_native(){
-    using namespace mission;
-        ++frame;int count=collect();
-        for(int i=0;i<4;i++)if(survivor[i]){
-            auto look=describe(FN(0x428ae0,uint8_t*,int)(character[i]));
-            if(look.name[0]&&engine_valid(look)&&memcmp(&look,&appearance[i],sizeof(look))){
-                uint8_t wire[sizeof(look)+1];wire[0]=uint8_t(i);memcpy(wire+1,&look,sizeof(look));
-                broadcast(Type::Appearance,wire,sizeof(wire));appearance[i]=look;
-            }
-        }
-        for(int i=1;i<4;i++)if(peers[i-1].session.phase==drnet::Phase::Ready&&
-            !publish(peers[i-1],i,count))close_connection(peers[i-1],"Mission send failed");
-}
 // Frida port: frida/src/modules/mission-tick.js runs this once claimed (drt_mission_tick_claim).
 static void(__cdecl *js_mission_tick)();
-static void mission_tick(){
-    using namespace mission;
-    if(js_mission_tick){js_mission_tick();return;}
-    if(dr_wheel_available()&&at_title())dr_migrate_weapon_bindings();
-    bool local_raid=dr_wheel_available()&&local_weapon_control()&&dr_local_mouse_raid();
-    if(local_raid||replica_control()){
-        dr_poll_weapon_keys();
-        if(local_raid)cycle_weapon(lobby_id?survivor[0]:FN(0x45bdf0,uint8_t*,int)(0),dr_take_weapon_steps());
-    }else dr_clear_mouse_buttons();
-    if(!installed||!lobby_id||run_ending||vote_showing())return;
-    uint64_t now=GetTickCount64();
-    if(hosting){
-        if(active)panel::refresh_menu();
-        bool running=party_active&&(in_shared_run||town_session)&&panel::in_mission();
-        if(!running){
-            if(active&&(!party_active||at_title()||*(uint8_t*)0x9e20e4!=1)){
-                for(auto &p:peers)if(p.connection&&!end_view(p))close_connection(p,"Mission end send failed");
-                active=false;panel::reset();
-            }
-            return;
-        }
-        bool entering=!active;
-        if(entering){active=true;if(!++epoch)++epoch;sent_at=0;memset(appearance,0,sizeof(appearance));mission_car=0;}
-        reconcile_team(entering);
-        panel::refresh();
-        if(panel::freeze())return;
-        if(panel::native_menu()){
-            panel::background=true;
-            FN(0x457500,void,void)();
-            panel::background=false;
-            if(!panel::native_menu())return;
-        }
-        world::host_tick(epoch,true);
-        world::host_particles();
-        for(int i=0;i<4;i++)if(survivor[i]&&field(survivor[i],0x54))mission_car=field(survivor[i],0x54);
-        {static unsigned was_in[4];static uint32_t was_epoch; // (the log: who gets out or in, and when)
-         if(was_epoch!=epoch){was_epoch=epoch;memset(was_in,0,sizeof(was_in));}
-         for(int i=0;i<4;i++){unsigned in=survivor[i]?field(survivor[i],0x54):0;
-            if(in!=was_in[i]){char l[96];snprintf(l,sizeof(l),"P%d %s the vehicle (frame %u, follower logic skipped %u times)",i+1,in?"is in":"left",*(uint32_t*)0x530320,follow_skips);log_line(l);was_in[i]=in;}}}
-        // tests (DRTC_TEST_KILL_GUEST=ms): the first guest's survivor loses all its health that long into the location
-        if(static const char *kill=getenv("DRTC_TEST_KILL_GUEST");kill&&survivor[1]){
-            static uint32_t done_epoch;static uint64_t since;static uint32_t since_epoch;
-            if(since_epoch!=epoch){since_epoch=epoch;since=now;}
-            if(done_epoch!=epoch&&now-since>uint64_t(atoi(kill))){done_epoch=epoch;
-                if(auto ch=FN(0x45c500,uint8_t*,void*)(survivor[1]))*(int*)(ch+0x140)=0;log_line("test: the guest's survivor's health set to 0");}
-        }
-        // tests (DRTC_TEST_KILL_HOST=ms): the same for the host's survivor
-        if(static const char *killh=getenv("DRTC_TEST_KILL_HOST");killh&&survivor[0]){
-            static uint32_t done_h;static uint64_t since_h;static uint32_t since_he;
-            if(since_he!=epoch){since_he=epoch;since_h=now;}
-            if(done_h!=epoch&&now-since_h>uint64_t(atoi(killh))){done_h=epoch;
-                if(auto ch=FN(0x45c500,uint8_t*,void*)(survivor[0]))*(int*)(ch+0x140)=0;log_line("test: the host's survivor's health set to 0");}
-        }
-        // tests (DRTC_TEST_SAY=text): the host's survivor says it every 4 s (the game's own speech text)
-        if(static const char *say=getenv("DRTC_TEST_SAY");say&&survivor[0]){
-            static uint64_t said;if(now-said>4000){said=now;FN(0x44f9a0,void,void*,const char*,int)(survivor[0],say,240);} // (4 s on screen)
-        }
-        if(now-sent_at<100)return;
-        sent_at=now;
-        if(js_send.send){js_send.send();return;} // (mission-send.js: everything below)
-        mission_send_native();
-    }else if(replica.shown.header.number&&party_active&&(guest_on_road||town_session)){
-        panel::refresh_menu();
-        if(!panel::native_menu()&&state()!=(int)(uintptr_t)guest_state)FN(0x474780,void,void*)(guest_state);
-        if(replica.shown.header.spectator){switch_requested=false;return;}
-        if(now-input_at<16)return; // (every frame: controls feel immediate)
-        input_at=now;float axes[2]{};
-        int buttons=FN(0x44c9e0,int,int,int,float*)(0,2,axes);
-        Input v{replica.shown.header.epoch,int8_t(std::clamp(axes[0],-1.f,1.f)*127),
-            int8_t(std::clamp(axes[1],-1.f,1.f)*127),uint8_t(buttons&7)};
-        if(replica_control()){v.aim=pointer_angle();v.buttons|=dr_replica_mouse_buttons();v.weapon_steps=int8_t(dr_take_weapon_steps());}
-        if(panel::opened||vote_showing()){v.x=v.y=0;v.buttons=0;v.aim=0;v.weapon_steps=0;}
-        if(switch_requested){v.buttons|=8;switch_requested=false;}
-        // our own car menu: up/down to choose, any action to pick (sent to the host, run as us)
-        car_menu.shown=0;
-        if(!panel::opened&&!vote_showing()){
-            unsigned hid=0;for(int i=0;i<replica.shown.header.count;i++)if(replica.shown.actors[i].kind==1&&replica.shown.actors[i].seat==replica.shown.header.seat)hid=replica.shown.actors[i].id;
-            if(hid&&hid<600&&world::ready()){
-                auto me=(uint8_t*)&world::guest.things[hid*world::ThingWords];unsigned cv=field(me,0x54);
-                if(cv&&cv<600){auto car=(uint8_t*)&world::guest.things[cv*world::ThingWords];
-                    if(field(car,0)==cv&&car_menu_ready(car)){
-                        if(car_menu.epoch!=replica.shown.header.epoch){car_menu.epoch=replica.shown.header.epoch;car_menu.arriving=true;}
-                        int n=car_menu_items(car,car_menu.word,car_menu.label,car_menu.arriving);car_menu.shown=n;
-                        if(car_menu.sel>=n)car_menu.sel=n-1;
-                        int nav=(v.y<-64&&car_menu.y>=-64)?-1:(v.y>64&&car_menu.y<=64)?1:0;
-                        if(nav)car_menu.sel=(car_menu.sel+nav+n)%n;
-                        uint8_t b=v.buttons&7,pressed=b&~car_menu.buttons;
-                        // tests (DRTC_TEST_CAR_PICK=ms): pick the first item once the menu has shown that long
-                        if(static const char *tp=getenv("DRTC_TEST_CAR_PICK");tp){static uint64_t since;static bool done;if(!since)since=now;
-                            if(!done&&now-since>uint64_t(atoi(tp))){done=true;car_menu.sel=n-1;pressed=1; // (GET OUT, the last)
-                                char l[64];snprintf(l,sizeof(l),"test: car state %d, %d items, picking %s",int(int8_t(car[0x23a])),n,car_menu.label[n-1]);log_line(l);}}
-                        if(pressed){MenuCommand c{replica.shown.header.epoch,0,CarMenu,uint8_t(car_menu.word[car_menu.sel]),0,0};
-                            if(!send_packet(peers[0],Type::MenuCommand,&c,sizeof(c)))leave();car_menu.sel=0;}
-                        car_menu.y=v.y;car_menu.buttons=b;v.x=v.y=0;v.buttons=0; // (the menu has the controls)
-                    }}
-                else if(world::guest.things[hid*world::ThingWords])car_menu.arriving=false; // (out of the car: no LET'S BOOGIE next time)
-            }
-        }
-        if(!car_menu.shown){car_menu.y=0;car_menu.buttons=0xff;} // (a button held while getting in doesn't pick)
-        // tests (DRTC_TEST_GUEST_WALK=ms): the guest walks right, down, left, up, each for that long
-        if(static const char *walk=getenv("DRTC_TEST_GUEST_WALK");walk&&!panel::opened&&!vote_showing()){
-            int ms=std::max(500,atoi(walk));int leg=int((now/ms)%4);
-            const int8_t dx[4]={127,0,-127,0},dy[4]={0,127,0,-127};v.x=dx[leg];v.y=dy[leg];
-            // DRTC_TEST_GUEST_MELEE=1 too: swings (the attack button) a few times a second while walking
-            if(static const bool melee=getenv("DRTC_TEST_GUEST_MELEE")!=nullptr;melee&&now%400<120)v.buttons|=1;
-        }
-        if(!send_packet(peers[0],Type::MissionInput,&v,sizeof(v)))leave();
-    }else if(!party_active&&replica.shown.header.number)clear_view();
-}
-
+static void mission_tick(){if(js_mission_tick)js_mission_tick();}
 extern "C" int dr_remote_mouse_angle(uint8_t *actor,float *angle){
     using namespace mission;
     if(!active||!hosting)return -1;

@@ -66,9 +66,8 @@ class Crew {
         log.error(`crew ${what} failed`, e);
     }
     bind() {}
-    begin() { this.checkEvery = Number(win.getEnv('DRT_CHECK_CREW')) || 0; this.frame = 0; this.loggedAt = this.now(); }
+    begin() { this.loggedAt = this.now(); }
     tick() {
-        if (this.checkEvery && ++this.frame % this.checkEvery === 0) this.check();
         if (this.now() - this.loggedAt >= 10000) {
             this.loggedAt = this.now();
             if (this.counts.sent || this.counts.received) log.info(`crew: sent ${this.counts.sent} slots, received ${this.counts.received}`);
@@ -156,21 +155,6 @@ class Crew {
         return true;
     }
 
-    // DRT_CHECK_CREW=<frames> (host): each slot read by JS and by the native read_crew, field bytes compared
-    check() {
-        if (!this.core.lobby().hosting) return;
-        const L = this.L, mem = this.checkMem || (this.checkMem = Memory.alloc(L.entryBytes)), diffs = [];
-        const end = L.carried + 16; // (the struct's tail padding left out)
-        let filled = 0;
-        for (let i = 0; i < SLOTS; i++) {
-            const js = this.read(i);
-            this.core.readCrewNative(i, mem);
-            const native = new Uint8Array(mem.readByteArray(L.entryBytes));
-            if (js[E.id]) filled++;
-            for (let k = 0; k < end; k++) if (js[k] !== native[k]) { diffs.push(`slot ${i} byte ${k}: js ${js[k]} native ${native[k]}`); break; }
-        }
-        log.info(`crew check: 8 slots (${filled} filled), ${diffs.length ? diffs.length + ' differ: ' + diffs.slice(0, 4).join('; ') : '0 differ'}`);
-    }
 }
 
 module.exports = { Crew, crewValid, portableName, Type, E };
