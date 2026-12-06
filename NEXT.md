@@ -119,6 +119,53 @@ Done so far (one commit each, bench-checked):
   folder with the Gadget doesn't start a second. Bench (Gadget mode): lobby, invite, "Joined the party.",
   the run, the host sends the world (63-82 KB/s), the guest draws it (60 fps), back on the road; no errors
   in either copy.
+- 38, then a plain game copy (no feature pack; install.ps1 -Zip, direct install): the Steam probe passes.
+  Found: the Gadget's script is ready after the VM's first boot, so the feature pack's QA file
+  (DRTC_RARE_QA_FILE) compiled without our words. The VM boot hook now goes in when the script loads and
+  starts the core at the first boot if in time; when the core starts only at the first frame, qa-title.js
+  runs the QA file again. update.js evaluated `"dr-update-now" find if ... then` outside a definition
+  (`if` is compile-only), so EXTRA's UPDATE entry was never wired: the check is in JS now. On that copy
+  -SmokeTest stops at "Vehicle capacities" (vehicle seats are a feature-pack feature, off there) and
+  -TitleTest at the known "rare portrait" (0 rares); both are the copy, not the JS.
+- 39: the JS at process start. `Online Mod/Start Game.ps1` (32-bit PowerShell, C# through Add-Type, no
+  build) creates the game suspended, loads <game>\dr_online.dll (the Gadget) with a remote LoadLibraryW
+  thread, waits for the script's "ready" (it sets Local\drt-js-ready-<pid>, index.js) up to 15 s, then
+  resumes it. Launch Online.ps1 (normal and smoke / title tests) and the bench start the game through it.
+  The feature pack's own LoadLibrary of dr_online.dll then gets the module already loaded. The core now
+  starts at the VM's first boot, before the game has initialized Steam: the Steam part is retried every
+  250 ms from the frame (native.js startSteam) and gives its reason after 15 s. The bridge's late lookups
+  stay unanswered (the core has started). Bench: core started at the VM boot, Steam ready, join, the
+  world sent and drawn; no errors, no panel loop. Plain copy: probe passes; the smoke / title QA now finds
+  our words in the feature pack's own run (no rerun); they stop at the same copy-specific checks.
+
+**Replacing dr_rare_unlocks.dll, step by step (owner's request, 2026-12-07).** The DLL is the feature
+pack's (DRTC-UVULA) closed code: what is ported here is reimplemented from its observed behaviour, and
+credited to the feature pack. Replacing it does not remove the rest of the feature pack (the exe's
+`.drmod` section, 341 KB of code added to the stock exe, and its .df scripts): that is a later decision.
+Census (a throwaway Frida trace at process start, bench copy, the stock-runtime DLL c16e9b..., 1.4 MB;
+r5 installs use overlay/r5-bridge.dll, 270 KB, the same six exports):
+- Loaded by `.drmod` (GetProcAddress("dr_rare_init") at .drmod+0x50c41), called once at startup.
+- dr_rare_init defines 25 script words: dr-rare-apply-perk / apply-trait / import-event / capture /
+  test-cosmetics / refresh-native, dr-title-test-cursor / cars, dr-recruit-count / name / desc / rare? /
+  queued / set / clear / starting!-native, dr-clear-rare-rewards-native, dr-hold-mission-time-native,
+  dr-grid-begin / entry / loot / open-native, dr-mouse-test / arm-test / persist-test (the -native ones
+  are put into `defer`red words with `' x to y`). It fills three function pointers in `.drmod`'s table
+  (0xab04dc, 0xab04ec, 0xab0b80) and clears a flag at 0xa60080. It patches none of the game's own code.
+- Its exports dr_party_rare_count / rare / collect / appearance / restore_rare: our JS is the only
+  caller (rare-library.js, qa-title.js, native.js).
+- Imports show the rest: its save file (dr-rare-unlocks.v1.data, copy / move / delete), an ini
+  (Get/WritePrivateProfile), hotkeys (GetAsyncKeyState), a native window and COM (to identify), loading
+  dr_online.dll when the file exists (GetFileAttributesA + LoadLibraryExA), DRTC_RARE_QA_FILE, its log.
+Plan (one step each, bench-checked; the real DLL keeps running until the last step, and each group is
+first redefined in JS after dr_rare_init and compared with the DLL's answers):
+- 40: the five dr_party_* exports and the collection they read (the save file's format).
+- 41: the recruit words, dr-clear-rare-rewards, dr-rare-refresh.
+- 42: dr-rare-apply-perk / trait, import-event, capture.
+- 43: dr-hold-mission-time, the dr-grid-* words, what the three `.drmod` slots and the flag are.
+- 44: the test words (title / cosmetics / mouse), the QA file runner, the log.
+- 45: the hotkeys, the ini settings, the window / COM part.
+- 46: no DLL: answer `.drmod`'s LoadLibrary / GetProcAddress("dr_rare_init") with JS (Start Game.ps1
+  makes the JS early enough), then drop dr_rare_unlocks.dll and r5-bridge.dll from installs.
 
 **2026-12-04: Frida host, step 1 (`frida/`, see frida/README.md).** JavaScript now drives dr_online.dll
 instead of the feature pack's closed bridge: new exports `drt_claim_host/start/tick/key/stop/status`;

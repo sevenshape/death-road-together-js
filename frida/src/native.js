@@ -229,8 +229,11 @@ class OnlineCore {
         this.logCallback = cb(text => this.log(text.readCString()), 'void', ['pointer'], undefined);
         this.bootHook = cb(path => {
             const result = this.game.boot(path);
-            // starting a run rebuilds the VM before posting its first game event
-            if (vm.find('dr-party-action')) this.bindVm();
+            // the VM's first boot, before the first frame (host.js starts the core there: the feature pack's
+            // scripts, the QA file included, compile against our words); later, starting a run rebuilds the
+            // VM before posting its first game event
+            if (!this.started) { if (this.onFirstBoot) this.onFirstBoot(); }
+            else if (vm.find('dr-party-action')) this.bindVm();
             return result;
         }, 'int', ['pointer'], 0);
     }
@@ -283,16 +286,25 @@ class OnlineCore {
         this.started = true;
         this.loadAccess();
         if (this.loadFingerprint() && this.loadCatalog(gameDir)) {
-            const text = this.steam.init(this.fingerprint, this.steamAnswers, 1);
-            this.available = this.st.add(25).readU8() !== 0;
-            this.setStatus(text);
-            const lobby = win.getEnv('DRTC_CONNECT_LOBBY');
-            if (this.available && lobby && /^[0-9]{1,20}$/.test(lobby) && BigInt(lobby) < (1n << 64n) - 1n) this.steam.queueInvite(uint64(lobby), ZERO);
+            // the core can start before the game has initialized Steam (at the VM's first boot): then the frame
+            // tries again until it has (tick), and gives the reason only after 15 s
+            this.steamWanted = true; this.steamSince = this.ticks(); this.steamTried = this.steamSince;
+            this.startSteam(false);
         } else this.setStatus('Launch from the Online Mod folder to verify the installed mod pack and cosmetics.');
         this.clearParty();
         if (!this.installBootHook()) this.logLine('Online VM startup hook unavailable.');
         this.bindVm();
         this.report();
+        return this.available;
+    }
+    startSteam(last) {
+        const text = this.steam.init(this.fingerprint, this.steamAnswers, 1);
+        this.available = this.st.add(25).readU8() !== 0;
+        if (!this.available && !last) return false;
+        this.steamWanted = false;
+        this.setStatus(text);
+        const lobby = win.getEnv('DRTC_CONNECT_LOBBY');
+        if (this.available && lobby && /^[0-9]{1,20}$/.test(lobby) && BigInt(lobby) < (1n << 64n) - 1n) this.steam.queueInvite(uint64(lobby), ZERO);
         return this.available;
     }
     loadFingerprint() {
@@ -317,12 +329,14 @@ class OnlineCore {
         this.accessValid = true; this.access = ids; return true;
     }
     installBootHook() {
+        if (this.bootHooked) return true;
         const site = ptr(0x4901a1);
         const stock = [0xe8, 0x7a, 0xfa, 0xff, 0xff];
         const now = Array.from(new Uint8Array(site.readByteArray(5)));
         if (now.some((b, i) => b !== stock[i])) return false;
         const rel = this.bootHook.sub(site.add(5)).toInt32();
         Memory.patchCode(site, 5, code => { code.writeU8(0xe8); code.add(1).writeS32(rel); });
+        this.bootHooked = true;
         return true;
     }
     // the core's script words (and the party's), then the modules' (host.js's bound)
@@ -348,6 +362,7 @@ class OnlineCore {
     tick() {
         if (!this.started) return;
         const now = this.ticks();
+        if (this.steamWanted && now - this.steamTried >= 250) { this.steamTried = now; this.startSteam(now - this.steamSince > 15000); }
         if (this.available) {
             this.steam.run();
             this.lobbyAnswer();

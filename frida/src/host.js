@@ -100,9 +100,10 @@ function install() {
     let failed = false;
     const start = when => {
         started = true;
+        core.startedAt = when;
         log.info(`starting the core (${when})`);
         const ok = core.start(gameDir, saveDir);
-        log.info(`core started (steam ${ok ? 'available' : 'unavailable'}): ${core.statusText()}`);
+        log.info(`core started (steam ${ok ? 'available' : core.steamWanted ? 'not initialized by the game yet' : 'unavailable'}): ${core.statusText()}`);
         for (const m of modules) { m.begin(); log.info(`${m.constructor.name}: begun`); }
     };
     // The bridge (the feature pack's dr_rare_unlocks.dll) loads <game>\dr_online.dll a moment after launch and
@@ -115,6 +116,14 @@ function install() {
     // nothing, as the first ones did: answering them (dr_online_start "yes" mid-run, and even "no" with the
     // other four answered) kept the host's road panel coming back (bench, step 38). When the answers are in time (the dev runner with a
     // dr_online.dll), the bridge's start starts the core right after its rare collection is ready, as before.
+    // The core starts at the VM's first boot when this script is in time for it (the Gadget usually is): the
+    // feature pack's scripts and its QA file then compile against our words, as with the old DLL. Otherwise
+    // (or if that boot never comes) the first frame starts it.
+    core.onFirstBoot = () => {
+        if (started || failed) return;
+        try { start('the VM boot'); } catch (e) { failed = true; log.error('starting the core failed; online is off for this session', e); }
+    };
+    if (!core.installBootHook()) log.info('VM boot hook unavailable: the core starts at the first frame');
     const bridgeStart = new NativeCallback(() => {
         if (started) { log.info("the bridge's dr_online_start came after the first frame: told it online isn't available (this host runs it)"); return 0; }
         if (!failed) {

@@ -76,8 +76,17 @@ for ($n = 1; $n -le $Players; $n++) {
         if (-not (Test-Path $pidFile)) { throw "copy $n did not start under Frida; see $prof\spawn.log" }
         $procs += Get-Process -Id ([int](Get-Content $pidFile))
     } else {
-        $psi.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Minimized
-        $procs += [System.Diagnostics.Process]::Start($psi)
+        # as Launch Online.ps1 does: Start Game.ps1 (32-bit PowerShell) loads the Gadget before the game runs
+        $psi.FileName = Join-Path $env:SystemRoot 'SysWOW64\WindowsPowerShell\v1.0\powershell.exe'
+        $psi.Arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -Exe "{1}" -Dll "{2}" -Show minimized' -f (Join-Path $repo 'Online Mod\Start Game.ps1'), (Join-Path $game 'prog.exe'), (Join-Path $game 'dr_online.dll')
+        $psi.RedirectStandardOutput = $true
+        $psi.CreateNoWindow = $true
+        $starter = [System.Diagnostics.Process]::Start($psi)
+        $lines = @($starter.StandardOutput.ReadToEnd() -split "`r?`n" | Where-Object { $_ })
+        $starter.WaitForExit()
+        foreach ($line in $lines) { if ($line -like 'note: *') { "copy ${n}: $line" } }
+        if (-not $lines.Count -or $lines[-1] -notmatch '^[0-9]+$') { throw "copy $n did not start: $($lines -join ' ')" }
+        $procs += Get-Process -Id ([int]$lines[-1])
     }
     Start-Sleep -Milliseconds 1500
 }

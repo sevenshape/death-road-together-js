@@ -198,7 +198,9 @@ class Update {
     bind() {
         vm.define('dr-update-label-native', p => this.safely('label', () => this.labelSlot.push(p, this.menuLabel())));
         vm.define('dr-update-now-native', () => this.safely('menu', () => this.menuChoose()));
-        vm.evaluate("\"dr-update-now\" find if drop ' dr-update-label-native to dr-update-label ' dr-update-now-native to dr-update-now then");
+        // (the check in JS: the script's `if` is compile-only, so "find if ... then" can't be evaluated)
+        if (vm.find('dr-update-now') && vm.find('dr-update-label'))
+            vm.evaluate("' dr-update-label-native to dr-update-label ' dr-update-now-native to dr-update-now");
     }
 }
 

@@ -414,11 +414,13 @@ python tools/package.py <version> --gadget <path>\frida-gadget-<version>-windows
 
 No DLL of ours is built (step 38). The overlay has the Gadget itself as `dr_online.dll` (the name the
 feature pack's bridge loads), `dr_online.config` (the Gadget's config: run `drt-online.js` with V8) and
-`drt-online.js`; Setup puts them in the game folder, and a normal (Steam) launch runs the JS. The Gadget
-runs the script just after the bridge's `LoadLibrary` returns, so the bridge's
-`GetProcAddress("dr_online_*")` lookups find nothing and the game's first frame starts the core. host.js
-could answer them (kernel32 and kernelbase hooked) but only before the core starts: answering the bridge's
-late lookups at a run's start made it reopen the host's road panel in a loop. Bench: `tests/two_copies.ps1 ... -Gadget <gadget.dll>` (the
+`drt-online.js`; Setup puts them in the game folder. Since step 39 `Online Mod/Start Game.ps1` starts the
+game suspended, loads `dr_online.dll` into it and resumes it once the script is ready, so the JS is in
+before the game's first instruction and the core starts at the VM's first boot (Steam is taken up once
+the game has initialized it). The feature pack's own `LoadLibrary` of `dr_online.dll` then finds it
+loaded; its `GetProcAddress("dr_online_*")` lookups come after the core started and get nothing
+(answering late lookups made it reopen the host's road panel in a loop). Without Start Game.ps1 (an older
+launcher) the bridge still loads the Gadget and the first frame starts the core. Bench: `tests/two_copies.ps1 ... -Gadget <gadget.dll>` (the
 default mode; `-Frida <repo>\frida` uses the dev runner).
 
 ## Files

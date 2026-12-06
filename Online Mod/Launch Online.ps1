@@ -4,6 +4,18 @@ $root=[IO.Path]::GetFullPath($PSScriptRoot)
 . (Join-Path $root 'Sync Online.ps1')
 . (Join-Path $root 'Cloud Profile.ps1')
 $priorAudioDriver=$env:SDL_AUDIODRIVER
+# Start Game.ps1 (32-bit PowerShell): the game with the JS host (dr_online.dll beside it) loaded before it runs
+function Start-OnlineGame([string]$exe,[string]$show){
+    $ps=Join-Path $env:SystemRoot 'SysWOW64\WindowsPowerShell\v1.0\powershell.exe'
+    if(!(Test-Path -LiteralPath $ps)){$ps='powershell.exe'}
+    $lines=@(& $ps -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $root 'Start Game.ps1') -Exe $exe -Dll (Join-Path (Split-Path -Parent $exe) 'dr_online.dll') -Show $show)
+    foreach($line in $lines){if("$line" -like 'note: *'){Write-Warning "$line".Substring(6)}}
+    $id="$(if($lines.Count){$lines[-1]})".Trim()
+    if($LASTEXITCODE -ne 0 -or $id -notmatch '^[0-9]+$'){throw "The game did not start: $($lines -join ' ')"}
+    $p=Get-Process -Id ([int]$id)
+    $null=$p.Handle # (keeps the exit code: without an open handle ExitCode is empty after exit)
+    return $p
+}
 $lock=Online-Lock
 try {
     if($SmokeTest -or $TitleTest -or $Probe -or $HostTest){$env:SDL_AUDIODRIVER='dummy'}
@@ -96,7 +108,7 @@ try {
             if(-not (Test-Path -LiteralPath $pidFile)){Stop-Process -Id $runner.Id -ErrorAction SilentlyContinue;throw 'The game did not start under Frida.'}
             $proc=Get-Process -Id ([int](Get-Content -LiteralPath $pidFile -Raw).Trim())
         }else{
-            $proc=Start-Process -FilePath $exe -WorkingDirectory $game -WindowStyle Hidden -PassThru
+            $proc=Start-OnlineGame $exe 'hidden'
         }
         try{
             $attempts=150;if($TitleTest){$attempts=480}
@@ -123,7 +135,7 @@ try {
             $proc=Start-Process -FilePath 'py' -ArgumentList @('-I',('"'+$spawn+'"'),('"'+$exe+'"'),('"'+(Join-Path $Frida 'dist\index.js')+'"')) -WorkingDirectory $game -NoNewWindow -PassThru
             $null=$proc.Handle # (keeps the exit code: without an open handle ExitCode is empty after exit)
         }else{
-            $proc=Start-Process -FilePath $exe -WorkingDirectory $game -WindowStyle Normal -PassThru
+            $proc=Start-OnlineGame $exe 'normal'
         }
         $proc.WaitForExit()
         if($proc.ExitCode -ne 0){throw "The game exited with code $($proc.ExitCode)."}

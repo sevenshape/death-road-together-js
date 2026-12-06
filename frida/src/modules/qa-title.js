@@ -55,8 +55,16 @@ class QaTitle {
         vm.define('dr-qa-foreign', safely('foreign', p => this.foreign(p)));
         vm.define('dr-qa-content', safely('content', p => this.content(p)));
     }
-    begin() {}
-    tick() {}
+    // The feature pack runs the QA file while the game starts. When the core started only at the first frame
+    // (the Gadget's script came after the VM's first boot), that run found none of our words: run it again
+    // once, now that they are there.
+    begin() { this.rerun = this.on && this.core.startedAt === 'first frame'; }
+    tick() {
+        if (!this.rerun) return;
+        this.rerun = false;
+        const path = win.getEnv('DRTC_RARE_QA_FILE');
+        try { log.info(`QA: running ${path} again (the core started after it ran)`); vm.evaluate(File.readAllText(path)); } catch (e) { log.error('QA file rerun failed', e); }
+    }
 
     // --- the seats --------------------------------------------------------------------------------------
     seat(i) { return this.words.seatPtr(i); }

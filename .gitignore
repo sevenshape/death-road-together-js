@@ -55,6 +55,7 @@ game_b/
 !/Online Mod/Setup Online.cmd
 !/Online Mod/Setup Online.ps1
 !/Online Mod/Steam Probe.ps1
+!/Online Mod/Start Game.ps1
 !/Online Mod/Sync Online.ps1
 !/Online Mod/Update Online.ps1
 !/Online Mod/overlay-manifest.json
