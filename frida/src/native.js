@@ -1052,10 +1052,7 @@ class OnlineCore {
             checkPortraitDraws: m.checkPortraitDraws, drawnPortraits: m.drawnPortraits };
     }
     characters() {
-        const bridge = Process.findModuleByName('dr_rare_unlocks.dll');
-        const at = name => (bridge && bridge.findExportByName(name)) || NULL;
-        return { rareEvents: this.m.rareEvents, weaponLimit: this.m.weaponLimit, gameMode: this.m.gameMode, resolveAppearance: at('dr_party_appearance'),
-            restoreRare: at('dr_party_restore_rare') };
+        return { rareEvents: this.m.rareEvents, weaponLimit: this.m.weaponLimit, gameMode: this.m.gameMode };
     }
     crew() {
         return { nextCrew: this.m.nextCrew, roadNamesDirty: this.m.roadNamesDirty, entryBytes: CREW, look: CREW_O.look, stats: CREW_O.stats, weapons: CREW_O.weapons,

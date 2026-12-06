@@ -166,6 +166,26 @@ first redefined in JS after dr_rare_init and compared with the DLL's answers):
 - 45: the hotkeys, the ini settings, the window / COM part.
 - 46: no DLL: answer `.drmod`'s LoadLibrary / GetProcAddress("dr_rare_init") with JS (Start Game.ps1
   makes the JS early enough), then drop dr_rare_unlocks.dll and r5-bridge.dll from installs.
+- 40 (done): `frida/src/modules/rare-collection.js` answers the five exports from its own copy of the
+  collection; rare-library.js, characters.js (appearance, restore), party-words.js and qa-title.js call it,
+  not the DLL. From the disassembly (stock-runtime build): the file is a 16-byte header ("DRCR", version 1,
+  count <= 400, FNV-1a of the entries), then 0x560-byte entries (the 0x2e0-byte character, the name, the
+  perk / trait or "<name> Training" / "<name> Nature", the event word's script path, e.g.
+  `events{ ' ev }`), nothing after; <file>.bak when the file is bad; written through .tmp, the old one
+  copied to .bak. Appearance: part ids 0x4000 + i name entry i (its own part; the last entry whose special
+  fits that slot gives the special). Collected only when the rare-rewards feature is on
+  (`mods/features/rare-rewards.df`; the DLL reads it once at startup, the JS reads `dr-feature-rare-rewards`
+  once). While the DLL is there it still runs: collect is passed on to it (its own words read its own
+  table, and it writes the file), and every answer is compared with its (A/B, mismatches logged as
+  errors). Not yet here: the event words of the entries read from the file (the DLL's
+  dr-rare-import-event fills them at startup; restore takes those from the DLL until step 42), and the
+  perk / trait catalog the DLL's apply words use (42). Test switch DRTC_TEST_RARE_COLLECT=n (bench
+  profiles): n made-up rares collected twice each, then appearance and restore on 300 generated
+  characters. `node tests/rare-collection.test.js`: 48 checks. Scratch copy of GameCache with a one-line
+  rare-rewards.df: 6 collected, the file byte-identical to the DLL's, read back on the next start; A/B
+  385 + 421 checks, 0 mismatches. Bench (Gadget, rare rewards off there): join, the run, the world sent
+  (61-128 KB/s) and drawn; A/B 0 mismatches, no errors. (A first bench said "Steam is not initialized" in
+  both copies, the step-39 code too: the Steam client wasn't running; the fake Steam forwards Init to it.)
 
 **2026-12-04: Frida host, step 1 (`frida/`, see frida/README.md).** JavaScript now drives dr_online.dll
 instead of the feature pack's closed bridge: new exports `drt_claim_host/start/tick/key/stop/status`;

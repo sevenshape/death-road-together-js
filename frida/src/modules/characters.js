@@ -191,8 +191,11 @@ class Characters {
     get refs() {
         if (this._refs) return this._refs;
         const r = this.core.characters();
-        r.resolveAppearance = r.resolveAppearance.isNull() ? null : new NativeFunction(r.resolveAppearance, 'void', ['pointer'], 'mscdecl');
-        r.restoreRare = r.restoreRare.isNull() ? null : new NativeFunction(r.restoreRare, 'int', ['pointer', 'int', 'int', 'pointer'], 'mscdecl');
+        // the rare collection's appearance and restore (rare-collection.js; step 40, they were the feature
+        // pack's dr_party_appearance / dr_party_restore_rare): only where the collection is
+        const rc = this.core.modules.RareCollection;
+        r.resolveAppearance = rc && rc.present ? p => rc.appearance(p) : null;
+        r.restoreRare = rc && rc.present ? (dest, large, special, name) => rc.restoreRare(dest, large, special, name) : null;
         return (this._refs = r);
     }
     env() {

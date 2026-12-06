@@ -1,10 +1,10 @@
 'use strict';
 // The rare library, ported from src/online/rare_library.h (and party_game.h receive_rare): the rares a
-// player may pick in a lobby are the feature pack's collection (dr_rare_unlocks.dll) plus, for installs
+// player may pick in a lobby are the rare collection (rare-collection.js, was dr_rare_unlocks.dll's) plus, for installs
 // without it, the ones met online, kept in online-rares-v1.dat in the save folder (whole character
 // descriptions, 211 bytes each, at most 512, never VM pointers). The core forwards its four answers here once
 // claimed (drt_rare_claim): may a seat's pick be copied, the library's size, its entry i, and a rare earned
-// in a co-op run (into the feature pack's collection, else into the file).
+// in a co-op run (into the collection, else into the file).
 
 const log = require('../log');
 const win = require('../win32');
@@ -74,15 +74,14 @@ class RareLibrary {
         this.failed = true;
         log.error(`rare library ${what} failed`, e);
     }
-    // the feature pack's calls (party_game.h bind_party), when it is there
+    // the rare collection (rare-collection.js; step 40, it was the feature pack's dr_party_rare_count / rare /
+    // collect), when this install has it
     bind() {
-        const m = Process.findModuleByName('dr_rare_unlocks.dll');
-        const at = name => (m ? m.findExportByName(name) : null);
-        const count = at('dr_party_rare_count'), rare = at('dr_party_rare'), collect = at('dr_party_collect');
+        const rc = this.core.modules.RareCollection, on = !!(rc && rc.present);
         this.pack = {
-            count: count && rare ? new NativeFunction(count, 'int', [], 'mscdecl') : null,
-            rare: rare ? new NativeFunction(rare, 'pointer', ['int'], 'mscdecl') : null,
-            collect: collect ? new NativeFunction(collect, 'void', ['pointer'], 'mscdecl') : null,
+            count: on ? () => rc.rareCount() : null,
+            rare: on ? i => rc.rare(i) : null,
+            collect: on ? p => rc.collect(p) : null,
         };
     }
     begin() {

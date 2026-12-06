@@ -76,10 +76,8 @@ class QaTitle {
     valid(c) { return engineValid(c, this.chars.env()); }
     rares() {
         if (this._rares !== undefined) return this._rares;
-        const m = Process.findModuleByName('dr_rare_unlocks.dll');
-        const at = n => (m ? m.findExportByName(n) : null);
-        const count = at('dr_party_rare_count'), entry = at('dr_party_rare');
-        return (this._rares = count && entry ? { count: new NativeFunction(count, 'int', [], 'mscdecl'), at: new NativeFunction(entry, 'pointer', ['int'], 'mscdecl') } : null);
+        const rc = this.core.modules.RareCollection; // rare-collection.js (step 40)
+        return (this._rares = rc && rc.present ? { count: () => rc.rareCount(), at: i => rc.rare(i) } : null);
     }
     wrestler() {
         const r = this.rares();
