@@ -80,6 +80,10 @@ template<uintptr_t State> static void install(){
     DWORD tmp;VirtualProtect(p,sizeof(*p),old,&tmp);
 }
 }
+static uint8_t *labelled_button(const char *text){
+    for(int i=0;i<*(int*)0x6ca2e0;i++){auto *b=btn(i);const char *l=*(const char**)(b+0xc8);if(l&&!strcmp(l,text))return b;}
+    return nullptr;
+}
 namespace options_tabs {
 static int tab_event(void *ptr,int event){
     auto button=static_cast<uint8_t*>(ptr);
@@ -94,7 +98,7 @@ static int tab_event(void *ptr,int event){
 }
 static void layout(const char *title){
     if(title_control((void*)tab_event)||*(int*)0x6ca2e0>297)return;
-    uint8_t *heading=qa_title_button(title);
+    uint8_t *heading=labelled_button(title);
     if(!heading)return;
     float sw=FN(0x404e00,float,void)(),sh=FN(0x404e20,float,void)();
     float y=*(float*)(heading+20)/sh,h=*(float*)(heading+36)/sh;
@@ -140,7 +144,7 @@ static void update_online_ui(){
     if(state()==0x4d14bc){
         text_size::options();options_tabs::layout("SETTINGS");
     }else if(state()==0x4d153c){
-        if(auto heading=qa_title_button("PLAYER 1 INPUT"))*(const char**)(heading+0xc8)="CONTROLS";
+        if(auto heading=labelled_button("PLAYER 1 INPUT"))*(const char**)(heading+0xc8)="CONTROLS";
     }else if(!strcmp(eventvote::settings_page(),"MULTIPLAYER SETTINGS")){
         options_tabs::layout("MULTIPLAYER SETTINGS");
     }

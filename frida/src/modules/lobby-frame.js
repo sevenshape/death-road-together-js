@@ -6,8 +6,8 @@
 // picker's opening, the cards' labels and the invite / lobby buttons' texts).
 //
 // The core forwards card / toggle_bot / party_frame here once claimed (drt_frame_claim); the buttons keep
-// pointing at the native card function, so the title layout still finds them. Still native: title_check.h
-// (the QA title checks) and the vote tag on a card (lobby_tag, the vote art's).
+// pointing at the native card function, so the title layout still finds them. The QA title checks: qa-title.js.
+// Still native: the vote tag on a card (lobby_tag, the vote art's).
 
 const log = require('../log');
 const vm = require('../vm');
@@ -155,7 +155,7 @@ class LobbyFrame {
     }
     frame() {
         const w = this.words, pick = this.picker.refs, r = this.refs, run = this.run, now = this.now();
-        this.core.qaTownCheck();
+        this.core.modules.QaTitle.townCheck();
         const l = this.core.lobby(), lobby = !l.lobby.equals(0), hosting = l.hosting;
         if (this.picker.rs('prepared').readU8() && !this.picker.rs('lobby').readU64().equals(l.lobby)) this.picker.restore();
         const editing = pick.editPending.readS32();
@@ -218,7 +218,7 @@ class LobbyFrame {
                 return;
             }
         }
-        this.core.titleCheck();
+        this.core.modules.QaTitle.titleCheck();
         if (now - this.refreshAt < 100) return;
         this.refreshAt = now;
         this.refreshLabels();

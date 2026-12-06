@@ -144,8 +144,6 @@ class OnlineCore {
         this.startingSlotNative = fn('drt_starting_slot_native', 'int', ['int']);
         this.frameClaim = fn('drt_frame_claim', 'void', ['pointer', 'pointer', 'pointer']);
         this._frame = fn('drt_frame', 'void', ['pointer']);
-        this.qaTownCheck = fn('drt_qa_town_check', 'void', []);
-        this.titleCheck = fn('drt_title_check', 'void', []);
         this.titleLayout = fn('drt_title_layout', 'void', []);
         this.lobbyTag = fn('drt_lobby_tag', 'void', ['pointer', 'int']);
         this.titleLabelsNative = fn('drt_title_labels_native', 'void', []);

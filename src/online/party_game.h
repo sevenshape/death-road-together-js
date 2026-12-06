@@ -484,38 +484,8 @@ static void party_label(void *vm){
     const char *s=js_party.label?js_party.label(op,i):party_label_native(op,i);
     char safe[64];portable_text(safe,sizeof(safe),s?s:"");FN(0x424b80,void,void*,const char*)(vm,safe);
 }
-static void qa_arm_title(void*);
-static void qa_seats(void *vm){
-    if(lobby_id||pending_call||!getenv("DRTC_RARE_QA_FILE"))return;
-    for(int i=1;i<4;i++){seats[i].id=76561198000000010ull+i;seats[i].character=i==3?Character{}:roll();}
-}
-static void qa_foreign_rare(void *vm){
-    auto c=seats[0].character;portable_text(c.name,sizeof(c.name),"Guest Wrestler");
-    int id=FN(0x429a10,int,void)();
-    if(id>0)apply_character(FN(0x428ae0,uint8_t*,int)(id),c,true);
-    FN(0x424b00,void,void*,int)(vm,id);
-}
 static void event_entry(void *vm){
     int id=FN(0x425560,int,void*)(vm);void *w=FN(0x425370,void*,void*)(vm);if(id>0&&id<512)rare_events[id]=w;
-}
-static void qa_content(void *vm){
-    bool ok=content_catalog.ready;
-    Character sample=roll(),bad=sample;ok&=sample.name[0]&&engine_valid(sample);
-    bad.parts[0]=uint8_t(content_catalog.parts[sample.female][0]);ok&=!engine_valid(bad);
-    bad=sample;bad.parts[0]=uint8_t(content_catalog.parts[sample.female][0]-1);ok&=engine_valid(bad);
-    bad=sample;bad.specialHead=255;ok&=!engine_valid(bad);
-    uint8_t image[0x2e0];memcpy(image,custom(253),sizeof(image));
-    FN(0x42c6b0,void,int)(253);
-    field(custom(253),parts[0])=0x7fff;ok&=!engine_valid(describe(custom(253)));
-    field(custom(253),parts[0])=256+sample.parts[0];ok&=!engine_valid(describe(custom(253)));
-    memcpy(custom(253),image,sizeof(image));
-    // A large head on a normal body must retain its mode through serialization.
-    sample.specialHead=1;sample.headLarge=1;
-    if(engine_valid(sample)){
-        memset(image,0,sizeof(image));apply_character(image,sample,false);
-        auto copy=describe(image);ok&=engine_valid(copy)&&copy.headLarge==1&&copy.specialHead==1;
-    }else ok=false;
-    FN(0x424b00,void,void*,int)(vm,ok);
 }
 static void bind_party(){
     memset(rare_events,0,sizeof(rare_events));
@@ -527,10 +497,6 @@ static void bind_party(){
     FN(0x4242a0,void*,void*,const char*,void*,int)(vm,"dr-party-action-native",(void*)party_number,0);
     FN(0x4242a0,void*,void*,const char*,void*,int)(vm,"dr-party-label-native",(void*)party_label,0);
     FN(0x4242a0,void*,void*,const char*,void*,int)(vm,"dr-party-import-event",(void*)event_entry,0);
-    if(getenv("DRTC_RARE_QA_FILE"))FN(0x4242a0,void*,void*,const char*,void*,int)(vm,"dr-qa-title",(void*)qa_arm_title,0);
-    if(getenv("DRTC_RARE_QA_FILE"))FN(0x4242a0,void*,void*,const char*,void*,int)(vm,"dr-qa-seats",(void*)qa_seats,0);
-    if(getenv("DRTC_RARE_QA_FILE"))FN(0x4242a0,void*,void*,const char*,void*,int)(vm,"dr-qa-foreign",(void*)qa_foreign_rare,0);
-    if(getenv("DRTC_RARE_QA_FILE"))FN(0x4242a0,void*,void*,const char*,void*,int)(vm,"dr-qa-content",(void*)qa_content,0);
     eval_local("' dr-party-action-native to dr-party-action ' dr-party-label-native to dr-party-label");
     eval_local("weapondef{ WEAPON_COUNT } 23 dr-party-action drop ' dr-party-import-event dr-install-event-refs");
 }
@@ -756,12 +722,10 @@ static void title_layout_native(){
 // The Frida host (frida/src/modules/title-layout.js) can lay the title out instead (drt_title_claim).
 static void (__cdecl *js_title_layout)();
 static void title_layout(){if(js_title_layout){js_title_layout();return;}title_layout_native();}
-#include "title_check.h"
 static void refresh_title_labels_native();
 static void party_frame(){
     if(js_frame.frame){js_frame.frame();return;}
     static uint64_t sample_time;
-    qa_town_check();
     if(run_setup.prepared&&run_setup.lobby!=lobby_id)restore_run_setup();
     if(edit_pending>=0&&at_title()){
         if(!editable(edit_pending)){edit_pending=-1;return;}
@@ -809,7 +773,6 @@ static void party_frame(){
             return;
         }
     }
-    title_check();
     static uint64_t refresh;uint64_t now=GetTickCount64();if(now-refresh<100)return;refresh=now;
     refresh_title_labels_native();
     if(auto b=title_control((void*)invite)){

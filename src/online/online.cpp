@@ -1109,8 +1109,6 @@ struct DrtFrame{int *picker_pending;uint64_t *restart_start_at,*restart_at;bool 
 extern "C" __declspec(dllexport) void __cdecl drt_frame(DrtFrame *out){
     *out=DrtFrame{&picker_pending,&restart_start_at,&restart_at,&restart_requested,&left_title,&check_portrait_draws,&drawn_portraits};
 }
-extern "C" __declspec(dllexport) void __cdecl drt_qa_town_check(){qa_town_check();}
-extern "C" __declspec(dllexport) void __cdecl drt_title_check(){title_check();}
 extern "C" __declspec(dllexport) void __cdecl drt_title_layout(){title_layout();}
 extern "C" __declspec(dllexport) void __cdecl drt_lobby_tag(uint8_t *card_button,int seat){lobby_tag(card_button,seat);}
 extern "C" __declspec(dllexport) void __cdecl drt_title_labels_native(){refresh_title_labels_native();}
