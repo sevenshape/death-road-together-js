@@ -331,6 +331,24 @@ class MissionHooks {
         }
     }
 
+    // the mouse aim (mouse.js) for a survivor on the host: -1 the host's own pointer, 0 the game's auto-aim,
+    // 1 the guest's own aim (its last fresh input), written to angle (dr_remote_mouse_angle)
+    remoteMouseAngle(actor, angle) {
+        if (!this.ms || !this.activeHost()) return -1;
+        if (actor.isNull() || !actor.add(2).readU8() || actor.add(0x54).readU16() || this.core.voteShowing()) return 0;
+        const seat = this.seatOf(actor);
+        if (seat < 0 || (this.mm.panelViewOpened.readU8() & (1 << seat))) return 0;
+        if (!seat) return this.mm.panelOpened.readU8() ? 0 : -1;
+        const peer = this.peerViews || (this.peerViews = [0, 1, 2].map(i => this.core.missionPeer(i)));
+        if (!peer[seat - 1].hasView.readU8() || !this.core.peerFreshInput(seat - 1, this.epoch(), this.input)) return 0;
+        const aim = this.input.add(7).readU16();
+        if (!aim) return 0;
+        let a = Math.fround((aim - 1) * Math.fround(0.1));
+        if (a > 180) a = Math.fround(a - 360);
+        angle.writeFloat(a);
+        return 1;
+    }
+
     // --- run as a player ---
     // a weapon change by the wheel or a guest's steps (the game's own empty-slot line when it's empty)
     cycleWeapon(actor, steps) {

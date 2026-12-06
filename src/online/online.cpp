@@ -578,19 +578,18 @@ static void ui_status(void *vm){FN(0x424b80,void,void*,const char*)(vm,status_te
 static void ui_lobby(void *vm){char text[96];snprintf(text,sizeof(text),"Lobby: %llu | Allowed peers: %u",(unsigned long long)lobby_id,(unsigned)access.count);FN(0x424b80,void,void*,const char*)(vm,text);}
 static void ui_pack(void *vm){char text[96];snprintf(text,sizeof(text),"Mod pack ID: %s",dr_content_fingerprint_hex[0]?dr_content_fingerprint_hex:"UNVERIFIED");FN(0x424b80,void,void*,const char*)(vm,text);}
 extern "C" {
-int dr_install_mouse(const char*,const char*);
-int dr_mouse_enabled();
-int dr_mouse_settings();
-void dr_mouse_event(const uint8_t*,int,int);
-int dr_wheel_available();
-int dr_take_weapon_steps();
-void dr_migrate_weapon_bindings();
-void dr_poll_weapon_keys();
-int dr_local_mouse_raid();
-void dr_clear_mouse_buttons();
-int dr_replica_mouse_buttons();
-int dr_pointer(float*,float*);
-float dr_mouse_edge(float,float);
+// The mouse aiming is frida/src/modules/mouse.js (a CModule). The guest's drawing (until step 35) asks it
+// through these, and the bridge's mouse feature asks dr_online_weapon_aim (it looks the export up here).
+static struct{int(__cdecl *settings)();int(__cdecl *pointer)(float*,float*);float(__cdecl *edge)(float,float);void(__cdecl *clear)();int(__cdecl *aim)(const uint8_t*);}js_mouse;
+static int dr_mouse_settings(){return js_mouse.settings?js_mouse.settings():0;}
+static int dr_pointer(float *x,float *y){return js_mouse.pointer&&js_mouse.pointer(x,y);}
+static float dr_mouse_edge(float x,float w){return js_mouse.edge?js_mouse.edge(x,w):0.f;}
+static void dr_clear_mouse_buttons(){if(js_mouse.clear)js_mouse.clear();}
+extern "C" __declspec(dllexport) int __cdecl dr_online_weapon_aim(const uint8_t *actor){return js_mouse.aim?js_mouse.aim(actor):0;}
+extern "C" __declspec(dllexport) void __cdecl drt_mouse_claim(void *settings,void *pointer,void *edge,void *clear,void *aim){
+    js_mouse.settings=(decltype(js_mouse.settings))settings;js_mouse.pointer=(decltype(js_mouse.pointer))pointer;
+    js_mouse.edge=(decltype(js_mouse.edge))edge;js_mouse.clear=(decltype(js_mouse.clear))clear;js_mouse.aim=(decltype(js_mouse.aim))aim;
+}
 }
 #include "update.h"
 static void update_tick(){update::tick();}
@@ -701,7 +700,6 @@ static bool install_online_boot_hook(){
     return true;
 }
 static int online_start(const char *game,const char *save,int register_vm){
-    if(register_vm)dr_install_mouse(game,getenv("APPDATA"));
     if(started){
         if(register_vm&&!FN(0x4252c0,void*,void*,const char*)((void*)0xa3fb20,"dr-online-status-native")){
             bind_online_vm();
@@ -734,8 +732,6 @@ static int online_key(uint8_t *event){
     // Tests (several copies side by side): DRTC_TEST_KEEP_FOCUS hides focus losses, which pause the game.
     static const bool keep_focus=getenv("DRTC_TEST_KEEP_FOCUS")!=nullptr;
     if(keep_focus&&type==0x200&&event[12]==13)return 1;
-    if(type>=0x200&&type<=0x403)
-        dr_mouse_event(event,mission::replica_control(),mission::local_weapon_control());
     if(type==0x400||type==0x401||type==0x402){
         memcpy(&lobby_mouse_x,event+20,4);memcpy(&lobby_mouse_y,event+24,4);
     }
@@ -1098,7 +1094,6 @@ extern "C" __declspec(dllexport) int __cdecl drt_panel_receive(int i,int type,co
 }
 extern "C" __declspec(dllexport) int __cdecl drt_panel_state(){return (mission::panel::in_mission()?1:0)|(mission::panel::freeze()?2:0);}
 // the feature pack's mouse aiming / weapon wheel: 1 aim, 2 wheel
-extern "C" __declspec(dllexport) int __cdecl drt_input_features(){return (dr_mouse_enabled()?1:0)|(dr_wheel_available()?2:0);}
 extern "C" __declspec(dllexport) void __cdecl drt_peer_set_input(int i,const drmission::Input *v){if(i>=0&&i<3){peers[i].input=*v;peers[i].input_at=GetTickCount64();}}
 extern "C" __declspec(dllexport) int *__cdecl drt_peer_last_living(int i){return i>=0&&i<3?&peers[i].last_living:nullptr;}
 extern "C" __declspec(dllexport) int __cdecl drt_valid_input(const drmission::Input *v){return drmission::valid_input(*v);}
@@ -1107,12 +1102,6 @@ extern "C" __declspec(dllexport) int __cdecl drt_receive_crew(const drmission::C
 extern "C" __declspec(dllexport) void __cdecl drt_mission_tick_claim(void *f){js_mission_tick=(decltype(js_mission_tick))f;}
 // the feature pack's mouse / weapon wheel (mouse_feature.c): 0 wheel available, 1 migrate bindings, 2 local
 // mouse raid, 3 poll weapon keys, 4 take weapon steps, 5 clear mouse buttons, 6 replica mouse buttons
-extern "C" __declspec(dllexport) int __cdecl drt_mouse(int op){
-    switch(op){case 0:return dr_wheel_available();case 1:dr_migrate_weapon_bindings();return 0;case 2:return dr_local_mouse_raid();
-    case 3:dr_poll_weapon_keys();return 0;case 4:return dr_take_weapon_steps();case 5:dr_clear_mouse_buttons();return 0;
-    case 6:return dr_replica_mouse_buttons();}
-    return 0;
-}
 // 1 replica control, 2 local weapon control
 extern "C" __declspec(dllexport) int __cdecl drt_mission_control(){return (mission::replica_control()?1:0)|(mission::local_weapon_control()?2:0);}
 // the panel: 0 refresh_menu, 1 reset, 2 refresh, 3 native_menu

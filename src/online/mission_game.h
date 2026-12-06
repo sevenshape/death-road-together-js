@@ -462,17 +462,3 @@ static bool mission_receive(Peer &p,const drnet::Packet &packet){
 // Frida port: frida/src/modules/mission-tick.js runs this once claimed (drt_mission_tick_claim).
 static void(__cdecl *js_mission_tick)();
 static void mission_tick(){if(js_mission_tick)js_mission_tick();}
-extern "C" int dr_remote_mouse_angle(uint8_t *actor,float *angle){
-    using namespace mission;
-    if(!active||!hosting)return -1;
-    if(!actor||!actor[2]||field(actor,0x54)||vote_showing())return 0;
-    int seat=seat_of(actor);
-    if(seat<0||(panel::view.opened&(1u<<seat)))return 0;
-    if(!seat)return panel::opened?0:-1;
-    const auto &p=peers[seat-1];
-    if(!p.connection||!p.has_view||p.input.epoch!=epoch||!p.input.aim||
-       GetTickCount64()-p.input_at>=350)return 0;
-    *angle=(p.input.aim-1)*.1f;
-    if(*angle>180.f)*angle-=360.f;
-    return 1;
-}

@@ -55,6 +55,14 @@ Done so far (one commit each, bench-checked):
   them (game work included): plain JS is enough. Bench: panel swap, the guest out of the car walking into
   the exit raises the same LEAVING vote as the step 32 build (A/B). Fixed on the way: the world-update
   pointer's page is the game's data, its protection is put back as it was (read-only hung the game).
+- 34: mouse.js: mouse_feature.c as a CModule (its five dispatch slots, the wheel, the options file
+  dr-mouse-options.v1.data, SDL mouse events from host.js's key hook); the remote aim angle is
+  mission-hooks.js remoteMouseAngle. C++ keeps js_mouse forwarders for the renderer (until 35) and
+  dr_online_weapon_aim (the bridge looks it up). drt_mouse / drt_input_features removed. Found: Frida's
+  CModule on 32-bit leaves the module's own writable globals unmapped (a static that isn't const faults
+  on first touch; const tables are fine), so a CModule's state is one block JS allocates and passes in
+  as an extern (mouse.js MouseState). Bench: no errors, lobby + location + panel swap; the bench copy
+  has no mouse feature ("not available", as native), so the hooks themselves weren't run here.
 
 **2026-12-04: Frida host, step 1 (`frida/`, see frida/README.md).** JavaScript now drives dr_online.dll
 instead of the feature pack's closed bridge: new exports `drt_claim_host/start/tick/key/stop/status`;

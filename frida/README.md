@@ -229,10 +229,7 @@ audio), a mark caught mid-flight in a screenshot.
 Still native on purpose: the text scaling wrappers (`label` / `span` / `wrap`, every text draw; they read the
 level JS sets) and the spectator HUD hook (it belongs with the mission sync).
 
-**What remains native** (the core): Steam networking and the session (`online.cpp`), the mission hooks and drawing
-(`mission_game.h`: per-actor hooks, the replica, the spectator HUD; steps 21-23 moved its send, packets and tick), the world mirror (`world_mirror.h`), Steam friends and
-invites in `party_game.h`, `title_check.h` (the QA title test, kept native: see step 18),
-the particle sync, `cloud_storage.h`, `mouse_feature.c` (the feature pack's mouse aiming).
+**What remains native** (the core; steps 26-34 moved the rest, see NEXT.md): Steam networking and the session (`online.cpp`), the core's frame, packet routing and state, the world mirror (`world_mirror.h`) and the guest's drawing in `mission_game.h` (step 35), Steam friends and invites in `party_game.h`, `cloud_storage.h`. The QA title test, the particle probes and the mouse aiming (`mouse.js`, a CModule) are JS now.
 (Steps 12-17 moved the sound / light syncs, `progression.h` and the rest of `party_game.h`.) They run every frame on large memory or talk to Steam, so each needs measuring first.
 
 **Step 12 (done): the sound and light syncs run in JS** (`src/modules/sync.js`, from `sound_sync.h` and

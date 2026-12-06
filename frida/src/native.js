@@ -14,6 +14,7 @@ function dirname(path) {
 
 class OnlineCore {
     constructor(gameDir) {
+        this.gameDirectory = gameDir;
         const path = `${gameDir}\\dr_online.dll`;
         // Module.load returns the module already in the process if the bridge loaded it first.
         this.module = Process.findModuleByName('dr_online.dll') || Module.load(path);
@@ -140,7 +141,7 @@ class OnlineCore {
         const opt = (name, ret, args) => (this.module.findExportByName(name) ? fn(name, ret, args) : null);
         this.gadgetPending = opt('drt_gadget_pending', 'int', []);
         this.setJsStart = opt('drt_set_js_start', 'void', ['pointer']);
-        this.mouse = fn('drt_mouse', 'int', ['int']);
+        this.mouseClaim = fn('drt_mouse_claim', 'void', ['pointer', 'pointer', 'pointer', 'pointer', 'pointer']);
         this.missionControl = fn('drt_mission_control', 'int', []);
         this.panelOp = fn('drt_panel_op', 'int', ['int']);
         this.worldHost = fn('drt_world_host', 'void', ['uint32']);
@@ -161,7 +162,6 @@ class OnlineCore {
         this.assignLiving = fn('drt_mission_assign_living', 'void', []);
         this.panelReceive = fn('drt_panel_receive', 'int', ['int', 'int', 'pointer', 'int']);
         this.panelState = fn('drt_panel_state', 'int', []);
-        this.inputFeatures = fn('drt_input_features', 'int', []);
         this.peerSetInput = fn('drt_peer_set_input', 'void', ['int', 'pointer']);
         this.peerLastLiving = fn('drt_peer_last_living', 'pointer', ['int']);
         this.validInputNative = fn('drt_valid_input', 'int', ['pointer']);
