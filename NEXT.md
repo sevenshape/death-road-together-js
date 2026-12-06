@@ -1,5 +1,28 @@
 # Where we left off
 
+**2026-12-06: the new repo (death-road-together-js): the JS version, the C++ down to Steam.** The owner's
+goal: only Steam networking left in C++. Everything else moves to frida/, and the native copies (`*_native`,
+the claims, `DRT_NATIVE_MODULES`) are deleted, not kept as a fallback (owner's choice). What counts as
+"Steam networking" (stays in C++ for now, ported last on request): Steam init, lobby create / join / poll,
+friends and invites, connections, the session handshake (drnet::Session), sending and receiving packets,
+cloud storage. The order (each: port, parity check where it can be extracted, bench, delete the C++):
+- 26. Dead and test-only code: particle_sync.h / particle_frames.h (only with DRTC_TEST_NO_WORLD /
+  DRTC_TEST_PARTICLE_OVERLAY), particle_probe / thing_probe.
+- 27. title_check.h (the QA title test) to JS.
+- 28. run_ui.h's native rest: road pause, the native spectator render, the options tabs, update_online_ui.
+- 29. text_size / lobby_ui.h: the text scaling wrappers (every text draw: measure), KICK, the slider.
+- 30. vote_game.h's native rest: choice buttons, marks drawing, impact sounds, locked settings.
+- 31. mission_panel.h's native rest.
+- 32. party_game.h's native rest: roll, the run's setup, enter / restart run, game modes, the script words.
+- 33. mission_game.h's hooks and drawing: hook_sites (input, timers, events, follow, dialogue), the
+  replica and sketch renderer, native_view, the clock, the spectator HUD, the car menu drawing.
+- 34. mouse_feature.c (the feature pack's mouse aiming).
+- 35. world_mirror.h and light::apply / tile (step 24 measured up to ~13 ms a send in JS on the largest
+  map: needs a cheaper diff, e.g. 64-bit compares and only the units that can change).
+- 36. The core's frame and dispatch: online_tick, packet routing by type, seats and party state, test
+  switches, VM words, boot hook, keys, content catalog / fingerprint, the allowlist.
+- 37. Strip: C++ keeps only the Steam pieces above, with a small export surface for JS.
+
 **2026-12-04: Frida host, step 1 (`frida/`, see frida/README.md).** JavaScript now drives dr_online.dll
 instead of the feature pack's closed bridge: new exports `drt_claim_host/start/tick/key/stop/status`;
 after `drt_claim_host` the old `dr_online_*` (still looked up by the bridge) do nothing. Not a protocol

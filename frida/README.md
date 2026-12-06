@@ -374,10 +374,8 @@ thread (it waits up to 10 s). No Gadget, a load failure or a script that throws:
 native code runs. The exe is untouched. `spawn.py` sets `DRT_NO_GADGET`, so the dev runner is unchanged.
 Bench and installed copy: the script is ready in ~60 ms, every module runs, Steam comes up.
 
-**Next steps:**
-1. Steam networking (Steam flat API through `NativeFunction`), with `party_game.h`'s friends and invites:
-   the session and every packet go through it, so measure it first (the world mirror stays native: step 24).
-2. A real two-PC game on a `--frida` package before the first release with it.
+**Next steps (this repo):** everything but Steam networking moves to JS and the C++ copies are deleted,
+steps 26-37 in `NEXT.md` (step 24's "stays native" is reopened as step 35). Then Steam networking, on request.
 
 What can't simply move: the feature pack (patched exe, `.drmod` code, closed `dr_rare_unlocks.dll`,
 its `.df` scripts) is another project's work that `party.df` and `script-edits.json` build on
