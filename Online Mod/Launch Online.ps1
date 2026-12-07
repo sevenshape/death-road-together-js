@@ -1,4 +1,4 @@
-param([switch]$Windowed,[switch]$Probe,[switch]$HostTest,[switch]$SmokeTest,[switch]$TitleTest,[switch]$PrepareOnly,[switch]$Vanilla,[switch]$Installed,[ValidatePattern('^[0-9]{1,20}$')][string]$ConnectLobby,[string]$Frida)
+param([switch]$Windowed,[switch]$Probe,[switch]$HostTest,[switch]$SmokeTest,[switch]$TitleTest,[switch]$PrepareOnly,[switch]$Vanilla,[ValidatePattern('^[0-9]{1,20}$')][string]$ConnectLobby,[string]$Frida)
 $ErrorActionPreference='Stop'
 $root=[IO.Path]::GetFullPath($PSScriptRoot)
 if($Frida){$Frida=(Resolve-Path -LiteralPath $Frida).Path}
@@ -20,18 +20,14 @@ function Start-OnlineGame([string]$exe,[string]$show){
 $lock=Online-Lock
 try {
     if($SmokeTest -or $TitleTest -or $Probe -or $HostTest){$env:SDL_AUDIODRIVER='dummy'}
-    $useInstalled=!$Vanilla -and ($Installed -or (Test-Path -LiteralPath $directReceipt))
-    if($Vanilla -and (Test-Path -LiteralPath $directReceipt) -and !(Test-Path -LiteralPath (Join-Path $root 'config/vanilla-game.txt'))){
-        $useInstalled=(Online-DirectState).stock_source -eq $true
-    }
-    $state=if($useInstalled){Online-InstalledGame}else{Sync-OnlineGame -Vanilla:$Vanilla}
+    $state=Sync-OnlineGame -Vanilla:$Vanilla
     $env:DRTC_ONLINE_CONFIG=Join-Path $root 'config'
     $env:DRTC_CONNECT_LOBBY=$ConnectLobby
     $game=$state.Game
     $env:DRTC_ONLINE_FINGERPRINT=$state.Fingerprint
     if($PrepareOnly){$state | ConvertTo-Json -Compress;return}
     if($state.Refreshed){Write-Host "Prepared the online game in $($state.Game)."}
-    $exe=if($useInstalled){Join-Path $game 'drtc-game.exe'}else{Join-Path $game 'prog.exe'}
+    $exe=Join-Path $game 'prog.exe'
     $profile=Join-Path $root 'Profile'
     if($SmokeTest -or $TitleTest){$profile=Join-Path $root 'tests\SmokeProfile'}
     $save=Join-Path $profile '.madgarden\DR2C'
@@ -144,9 +140,6 @@ try {
             try{$null=Online-SyncSteamProfile $root $game $save $true $cloudAccount}catch{Write-Warning $_}
         }
     }
-}catch{
-    if($Installed){[IO.File]::WriteAllText((Join-Path $root 'launch-error.txt'),$_.Exception.Message)}
-    throw
 }finally{
     Remove-Item Env:\DRTC_ONLINE_FINGERPRINT -ErrorAction SilentlyContinue
     $env:SDL_AUDIODRIVER=$priorAudioDriver

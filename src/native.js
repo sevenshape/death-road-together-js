@@ -145,7 +145,7 @@ class OnlineCore {
             partyNumber: () => 0, partyLabel: () => this.emptyStr, pickFreeze: () => 0, frameCard: null, frameFrame: none, toggleBot: none,
             progressBusy: () => 0, progressClear: none, previewJoin: none, previewTick: none, previewMatches: () => 0, finishJoin: none,
             publishShop: () => 0, progressTick: none, sharedProgress: () => 0, crewPublish: none, rareMayCopy: () => 0, rareReceive: () => 0,
-            missionSend: none, missionReceive: () => 0, seatTick: none, missionTick: none, mouseClear: none, updateClick: none,
+            missionSend: none, missionReceive: () => 0, seatTick: none, missionTick: none, mouseClear: none,
             viewReceive: () => 0, viewReset: none,
         });
         this.readyClaim = (toggle, label, receive, tick, reset, isReady, draw) => Object.assign(J, {
@@ -192,8 +192,6 @@ class OnlineCore {
         this.missionReceiveClaim = (receive, tick) => Object.assign(J, { missionReceive: wrap(receive, 'int', ['int', 'int', 'pointer', 'int'], 0), seatTick: wrap(tick, 'void', []) });
         this.missionTickClaim = tick => { J.missionTick = wrap(tick, 'void', []); };
         this.mouseClaim = (settings, pointer, edge, clear, aim) => { J.mouseClear = wrap(clear, 'void', []); this.weaponAim = aim; };
-        this.updateClaim = click => { J.updateClick = wrap(click, 'void', []); };
-        this.updateState = () => {};
         this.viewClaim = (stateTable, receive, reset, shown) => {
             this.guestState = stateTable; this.shown = shown;
             Object.assign(J, { viewReceive: wrap(receive, 'int', ['pointer'], 0), viewReset: wrap(reset, 'void', []) });
@@ -221,7 +219,6 @@ class OnlineCore {
             enterRun: action(() => { if (!this.lobbyId().equals(ZERO) && !this.hosting()) return; vm.evaluate('dr-mode-screen'); }),
             enterTown: action(() => this.enterTown()),
             readyToggle: action(() => this.js.readyToggle()),
-            updateClicked: action(() => this.js.updateClick()),
             kick: action(() => this.kickSelected()),
             restartRun: action(() => this.restartRun()),
             dismissLocalPanel: action(() => this.dismissLocalPanel()),
@@ -771,12 +768,11 @@ class OnlineCore {
     titleRefs() {
         const a = this.actions;
         return { card: a.card, invite: a.invite, toggle: a.toggle, leaveLobby: a.leaveLobby, openExtra: a.openExtra, enterRun: a.enterRun, enterTown: a.enterTown,
-            readyToggle: a.readyToggle, updateClicked: a.updateClicked, kickNative: a.kick, characterLabels: this.m.characterLabels, nameLabels: this.m.nameLabels,
+            readyToggle: a.readyToggle, kickNative: a.kick, characterLabels: this.m.characterLabels, nameLabels: this.m.nameLabels,
             mouseX: this.m.mouseX, mouseY: this.m.mouseY };
     }
     titleLayout() { this.js.titleLayout(); }
     readyLabel() { return this.js.readyLabel(); }
-    updateAvailable() { const u = this.modules && this.modules.Update; return u ? !!u.available() : false; }
     pushRosterNow() { this.pushRoster(); }
 
     // ---- packets for the modules ----
@@ -1106,7 +1102,7 @@ class OnlineCore {
         }
     }
     // DRTC_TEST_EVAL="ms:words|ms:words": those script words that many ms after the first tick ("!road": the road
-    // pause key; "!close": close the native popup; "!pick N": the host votes for N; "!update", "!ready", "!bot N",
+    // pause key; "!close": close the native popup; "!pick N": the host votes for N; "!ready", "!bot N",
     // "!seat N", "!start", "!lobby")
     testEval() {
         const spec = this.tests.eval, t = this.testState;
@@ -1124,7 +1120,6 @@ class OnlineCore {
             if (words === '!road') this.js.roadKey();
             else if (words === '!close') this.game.close();
             else if (words.startsWith('!pick ')) { const ok = this.hosting() && this.m.ballot.readU32() && this.ballotPick(0, parseInt(words.slice(6), 10)); this.logLine(ok ? 'test: the host voted' : "test: the host's vote was refused"); }
-            else if (words === '!update') this.js.updateClick();
             else if (words === '!ready') this.js.readyToggle();
             else if (words.startsWith('!bot ')) this.js.toggleBot(parseInt(words.slice(5), 10));
             else if (words.startsWith('!seat ')) this.testSeatClick(parseInt(words.slice(6), 10));

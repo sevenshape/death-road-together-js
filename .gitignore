@@ -15,8 +15,6 @@ game_b/
 !/.github/**/*.md
 !/.github/**/*.yml
 !/LICENSE
-!/install.ps1
-!/Install-Death-Road-Together.cmd
 !/index.js
 !/package.json
 !/package-lock.json
@@ -26,7 +24,6 @@ game_b/
 !/CHANGELOG.md
 !/src/
 !/src/**/
-!/src/**/*.c
 !/src/**/*.js
 !/utils/
 !/utils/*.js
@@ -57,20 +54,14 @@ game_b/
 !/Online Mod/Cloud Profile.ps1
 !/Online Mod/Content Catalog.ps1
 !/Online Mod/Feature Settings.ps1
-!/Online Mod/Installed Online.ps1
 !/Online Mod/Launch Online Vanilla.cmd
 !/Online Mod/Launch Online.ps1
 !/Online Mod/Play Online Prototype.cmd
-!/Online Mod/Remove Online.cmd
-!/Online Mod/Setup Online.cmd
-!/Online Mod/Setup Online.ps1
 !/Online Mod/Steam Probe.ps1
 !/Online Mod/Start Game.ps1
 !/Online Mod/Sync Online.ps1
-!/Online Mod/Update Online.ps1
 !/Online Mod/overlay-manifest.json
 !/Online Mod/overlay/
-!/Online Mod/overlay/steam-entry.exe
 !/Online Mod/overlay/r5-bridge.dll
 !/Online Mod/overlay/stock-runtime.json
 !/Online Mod/overlay/vanilla-files.json

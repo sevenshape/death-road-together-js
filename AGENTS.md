@@ -8,7 +8,7 @@ things. This file is how we stay out of each other's way. Read it before changin
 Online co-op mod for Death Road to Canada (Steam, 32-bit `prog.exe`). The host runs the game; guests'
 games show the host's world (mirrored memory, drawn by the game's own renderer) with their own camera and
 controls. Code: `index.js` and `src/` (JavaScript, run by Frida in the game), game scripts in `Online Mod/overlay/*.df`,
-installer `install.ps1`. `NEXT.md` is the running log of what's known about the game's internals and where
+no installer for now (being redone). `NEXT.md` is the running log of what's known about the game's internals and where
 work stands: read the top of it, and add to it when you learn something.
 
 ## How we work together
@@ -84,12 +84,11 @@ Before release, also do a real two-PC test over Steam.
 
 1. On an up-to-date `main` that both have tested: `npm run build`, then
    `npm run build:package -- <x.y.z> --gadget <frida-gadget-...-windows-x86.dll>` with a **new** version
-   number (never reuse one; the in-game updater compares them, and the title screen shows it).
-2. Install the zip into a test game copy: `install.ps1 -Zip target/online/Online-Mod.zip -GameDir <copy> -NoPause`.
-3. `gh release create v<x.y.z> target/online/Online-Mod.zip install.ps1 Install-Death-Road-Together.cmd`
+   number (never reuse one; the title screen shows it).
+2. Put the zip's `Online Mod` folder into a test game copy and play it there (no installer for now: being redone).
+3. `gh release create v<x.y.z> target/online/Online-Mod.zip`
    with notes written for players (what changed for them; "everyone needs x.y.z" if the protocol changed).
-4. Check the release lists a sha256 digest for `Online-Mod.zip` (the in-game updater needs it), and that
-   it matches the package. Add a line to the top of `NEXT.md`.
+4. Check the release lists a sha256 digest for `Online-Mod.zip` and that it matches the package. Add a line to the top of `NEXT.md`.
 
 Commits and pull requests: plain descriptions of what changed and why. Assistants add their own attribution
 line if their tool does that.

@@ -4,11 +4,10 @@
 //  - makes the lobby's controls once: four character cards, four name strips, INVITE FRIENDS,
 //    OPEN LOBBY, LEAVE LOBBY and EXTRA (in the feature pack's left column when that column is intact);
 //  - turns START GAME into GAME MODE (it picks the mode; ready-up starts the run);
-//  - on a guest's road between stops hides the main menu and NEW UPDATE;
-//  - NEW UPDATE in the bottom-right corner, pulsing gold, while an update waits;
+//  - on a guest's road between stops hides the main menu;
 //  - READY UP in a lobby; the cards and action row in the first free band (or anywhere free);
 //  - the host's KICK beside a guest's name strip while the mouse is on it.
-// The buttons' actions stay native until step 36 (invite, toggle, leave, enter town / run, ready, update); the
+// The buttons' actions stay native until step 36 (invite, toggle, leave, enter town / run, ready); the
 // cards draw through lobby-frame.js; KICK is a JS callback that asks the core to do the kick.
 //
 // All float maths is rounded to single precision in the C++ order, so the buttons land on the same
@@ -40,7 +39,6 @@ class TitleLayout {
         this.labels = {};
         this.label = s => this.labels[s] || (this.labels[s] = Memory.allocAnsiString(s)); // kept for good
         this.extraInMenu = false;
-        this.base = null; // NEW UPDATE's colours before the pulse
         this.kickSeat = -1; this.kickId = 0;
         this.kick = new NativeCallback(() => {
             try { this.pressKick(); } catch (e) { this.fail('kick', e); }
@@ -194,24 +192,6 @@ class TitleLayout {
         if (guestRoad) {
             for (let j = 0; j < n; j++) { const b = this.btn(j), label = this.labelOf(b); if (label !== null && GAME_MENU.includes(label)) this.hide(b); }
             this.hide(extra);
-        }
-        // NEW UPDATE, pulsing gold, while an update waits
-        let update = this.titleControl(r.updateClicked);
-        const updateAvailable = this.core.updateAvailable();
-        if (updateAvailable && !update && n < 287) update = this.actionButton('NEW UPDATE', r.updateClicked);
-        if (update) {
-            if (updateAvailable && !guestRoad) {
-                this.show(update, f(0.912), f(0.963), f(0.15), f(0.045));
-                const t = f(f(this.now() % 1400) / 1400), k = f(f(0.5) - f(f(0.5) * f(Math.cos(f(t * f(6.2831853))))));
-                const face = update.add(0x30), shade = update.add(0x40);
-                if (!this.base) this.base = { face: [0, 1, 2].map(c => face.add(4 * c).readFloat()), shade: [0, 1, 2].map(c => shade.add(4 * c).readFloat()) };
-                const gold = [1, f(0.72), f(0.16)];
-                for (let c = 0; c < 3; c++) {
-                    const bf = this.base.face[c], bs = this.base.shade[c];
-                    face.add(4 * c).writeFloat(f(bf + f(f(f(gold[c] - bf) * k) * f(0.75))));
-                    shade.add(4 * c).writeFloat(f(bs + f(f(f(f(gold[c] * f(0.55)) - bs) * k) * f(0.75))));
-                }
-            } else this.hide(update);
         }
         // READY UP: the fourth action in a lobby (before the run)
         let ready = this.titleControl(r.readyToggle);

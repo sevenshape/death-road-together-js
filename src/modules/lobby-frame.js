@@ -132,9 +132,14 @@ class LobbyFrame {
             if (seat === 0) ready.draw(ready.logic.seconds);
         });
     }
+    // the package's version: overlay-manifest.json's (utils/pack.py writes it)
+    installedVersion() {
+        try { return String(JSON.parse(File.readAllText(`${this.core.configDir()}\\..\\overlay-manifest.json`)).version || '?'); }
+        catch (e) { return '?'; }
+    }
     // "v<installed>  p<protocol>", small, top left
     versionLabel() {
-        const text = this.versionText || (this.versionText = Memory.allocAnsiString(`v${(this.core.modules.Update && this.core.modules.Update.installed) || '?'}  p${this.core.progress().version.readCString()}`));
+        const text = this.versionText || (this.versionText = Memory.allocAnsiString(`v${this.installedVersion()}  p${this.core.progress().version.readCString()}`));
         const native = draw.NATIVE_SCALE.readFloat(), scale = Math.fround(native * Math.fround(0.6));
         draw.keepTurtle(() => {
             draw.setPosition(0, 0, scale);

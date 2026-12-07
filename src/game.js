@@ -1,7 +1,7 @@
 'use strict';
 // Fixed addresses in the game executable (32-bit, image base 0x400000). They hold for the stock
 // prog.exe the mod supports (sha256 aba4ff1b..., Steam build 26825145/26930053) and for the feature
-// pack's patched copy (drtc-game.exe), which keeps the stock layout and only adds a .drmod section.
+// pack's patched copy, which keeps the stock layout and only adds a .drmod section.
 // See NEXT.md ("Frida host") for how each was found.
 
 const log = require('./log');

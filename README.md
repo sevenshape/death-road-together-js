@@ -6,32 +6,10 @@
 
 The host runs the game; everyone else sees their own view of the same run, with their own camera and controls, so you can split up and explore different rooms.
 
-## Install (one click)
+## Installing
 
-1. **Close the game.**
-2. **Download [`Install-Death-Road-Together.cmd`](https://github.com/SicksSens3/death-road-together/releases/latest/download/Install-Death-Road-Together.cmd)** and **double-click it**.
-   (Windows may warn you the first time: click *More info* → *Run anyway*.)
-3. It finds Death Road to Canada through Steam, downloads the newest Death Road Together, checks it, and installs it.
-4. **Press Play** on Death Road to Canada in Steam.
-
-![The installer](docs/images/installer.png)
-
-Everyone in a lobby needs the same version. If you had the old Death Road Together installed, the installer removes it for you.
-
-<details>
-<summary>Install by hand instead</summary>
-
-Download `Online-Mod.zip` from the release, put its `Online Mod` folder into the game's folder (Steam: right-click the game → *Manage* → *Browse local files*), next to `prog.exe`, and run `Online Mod\Setup Online.cmd`.
-</details>
-
-## Updating
-
-You don't need to download anything again. When a new version is out:
-
-a pulsing **NEW UPDATE** button shows in the bottom-right corner of the title screen. Click it: the game
-closes, installs the update and starts again by itself. Running the installer again also updates.
-
-![The NEW UPDATE button](docs/images/new-update.png)
+This version has no installer and no in-game updates yet: both are being redone. For now it runs from a
+development setup (see *For developers*). Everyone in a lobby needs the same version.
 
 ## Playing together
 
@@ -55,22 +33,18 @@ closes, installs the update and starts again by itself. Running the installer ag
 
 ![The d20 tie-break](docs/images/d20.png)
 
-## Removing it
-
-Run `Online Mod\Remove Online.cmd` in the game's folder, or use Steam's *Verify integrity of game files*.
-
 ## For developers
 
 The layout follows [dr2c-mod-loader](https://github.com/sevenshape/dr2c-mod-loader): `index.js` is the entry,
 `package.json` holds the npm scripts, `utils/` the tools, and `dist/` what the build makes.
 
 - `index.js` and `src/`: the mod itself, in JavaScript (Frida): Steam (`steam.js`), the wire format
-  (`protocol.js`), the online core (`native.js`), the lobby, the guest's view, votes, sound, lighting,
-  updates (`src/modules/`).
+  (`protocol.js`), the online core (`native.js`), the lobby, the guest's view, votes, sound, lighting
+  (`src/modules/`).
   In the game it runs inside the Frida Gadget, shipped as `dr_online.dll` (the name the feature pack's
   bridge loads); see `docs/js-host.md`. No DLL of our own is built.
 - `Online Mod/`: the in-game installer, launcher and game scripts (`Steam Probe.ps1`: the launcher's Steam
-  check and the Steam Cloud transfer). `install.ps1`: the one-click installer.
+  check and the Steam Cloud transfer). No installer for now (being redone).
 - `tests/`: unit and protocol tests (`npm test`), and a bench that runs 2-4 copies on one PC as different
   fake Steam users (`tests/fake_steam`, `tests/two_copies.ps1`, `npm run bench -- <options>`).
 - `utils/`: `spawn.py` (the dev runner, `npm run dev -- <game exe>`), `pack.py` (`npm run build:package --

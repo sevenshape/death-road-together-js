@@ -33,7 +33,7 @@ bridge (its mouse-aim feature asks it).
 Tested 2026-12-04 in a test copy (`DeathRoadToCanada_copy`, fresh profile): the core started from JS,
 Steam ready, the update check ran on later ticks. Not tested yet: a lobby between two copies (the bench).
 
-**Step 2 (done): the update check runs in JS** (`src/modules/update.js`, from `update.h`). The C++
+**Step 2 (done; removed 2026-12-08 with the installer, to be redone): the update check runs in JS** (`src/modules/update.js`, from `update.h`). The C++
 `update::` functions stay as the seam the title code calls (`available()`, `clicked()`, the version label);
 after `drt_update_claim(click)` they answer from the state JS reports with `drt_update_state` and send
 clicks to JS. JS binds `dr-update-label` / `dr-update-now` itself (the core calls `drt_on_bind` after its
@@ -403,7 +403,7 @@ npm run dev -- <test copy>\prog.exe   # build, then start it under Frida (utils/
 Run a test copy with the mod installed (never the real install: see AGENTS.md):
 
 ```powershell
-& "<test copy>\Online Mod\Launch Online.ps1" -Installed -Windowed -Frida "<repo>"
+& "<test copy>\Online Mod\Launch Online.ps1" -Windowed -Frida "<repo>"
 ```
 
 `-Frida` makes the launcher start the game through `utils/spawn.py`, which injects `dist/main.js` before
@@ -434,7 +434,7 @@ default mode; `-Frida <repo>` uses the dev runner).
   `src/game.js`: fixed game addresses and the build check. `src/log.js`: logging.
 - `src/vm.js`: the DeathForth VM (define a native word, evaluate text, push a string).
   `src/win32.js`: environment, child processes, files.
-- `src/modules/update.js`: the update check. `src/modules/invite-code.js`: friend codes, invite overlay. `src/modules/ready-up.js`: ready up. `src/modules/vote-art.js`: vote tags and dice. `src/modules/vote-flow.js`: the vote (host and guest). `src/modules/lobby-rules.js`: lobby rules and
+- `src/modules/invite-code.js`: friend codes, invite overlay. `src/modules/ready-up.js`: ready up. `src/modules/vote-art.js`: vote tags and dice. `src/modules/vote-flow.js`: the vote (host and guest). `src/modules/lobby-rules.js`: lobby rules and
   vote settings. `src/modules/title-layout.js`: the title screen's layout and KICK. `src/modules/run-ui.js`: the road
   pause, the run's end and restart, the settings tabs. `src/modules/mission-panel.js` and
   `mission-panel-rest.js`: the mission panel. `src/modules/vote-ui.js`: the vote's tick and buttons.

@@ -12,7 +12,6 @@ const log = require('./log');
 const win = require('./win32');
 const { Address, checkExecutable } = require('./game');
 const { OnlineCore, dirname } = require('./native');
-const { Update } = require('./modules/update');
 const { InviteCode } = require('./modules/invite-code');
 const { ReadyUp } = require('./modules/ready-up');
 const { VoteArt } = require('./modules/vote-art');
@@ -91,7 +90,7 @@ function install() {
     // DRT_NATIVE_MODULES=Crew,Sync: those modules aren't made (so they claim nothing): the core keeps its native
     // code for them (for comparing; only modules no other module uses)
     const leftOut = (win.getEnv('DRT_NATIVE_MODULES') || '').split(',').map(x => x.trim()).filter(Boolean);
-    const classes = [Update, InviteCode, ReadyUp, VoteArt, VoteFlow, LobbyRules, TitleLayout, RunUi, MissionPanel, VoteUi, TextSize, Sync, RareCollection, Recruit, RareWords, CheatWords, QaWords, NoDll, MainMenu, RareRewards, Cheats, GridScreen, Characters, PartyWords, Picker, LobbyFrame, QaTitle, Progression, Crew, RareLibrary, MissionSend, MissionReceive, MissionTick, MissionHooks, Mouse, WorldView];
+    const classes = [InviteCode, ReadyUp, VoteArt, VoteFlow, LobbyRules, TitleLayout, RunUi, MissionPanel, VoteUi, TextSize, Sync, RareCollection, Recruit, RareWords, CheatWords, QaWords, NoDll, MainMenu, RareRewards, Cheats, GridScreen, Characters, PartyWords, Picker, LobbyFrame, QaTitle, Progression, Crew, RareLibrary, MissionSend, MissionReceive, MissionTick, MissionHooks, Mouse, WorldView];
     const modules = classes.filter(C => !leftOut.includes(C.name)).map(C => new C(core));
     if (leftOut.length) log.info(`left native: ${leftOut.join(', ')}`);
     // modules that drive others find them by name (vote-ui runs the vote's steps each tick)
