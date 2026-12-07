@@ -425,7 +425,7 @@ default mode; `-Frida <repo>\frida` uses the dev runner).
 
 ## Files
 
-- `src/index.js`: entry. `src/host.js`: the hooks above. `src/native.js`: `dr_online.dll` exports.
+- `src/index.js`: entry. `src/drmod.js`: the feature pack's `.drmod` on the stock exe, put in at process start (step 47; for now from a copy of the pack's exe, DRTC_TEST_DRMOD_FROM; tested by `tests/drmod.test.js`). `src/host.js`: the hooks above. `src/native.js`: `dr_online.dll` exports.
   `src/game.js`: fixed game addresses and the build check. `src/log.js`: logging.
 - `src/vm.js`: the DeathForth VM (define a native word, evaluate text, push a string).
   `src/win32.js`: environment, child processes, files.

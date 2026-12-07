@@ -20,6 +20,13 @@ function signalReady() {
     } catch (e) { log.error('could not tell the launcher the host is ready', e); }
 }
 
+// the feature pack's .drmod on the stock exe (step 47): before anything is hooked, before the game runs
+try {
+    require('./drmod').install(name => require('./win32').getEnv(name));
+} catch (e) {
+    log.error('.drmod not put in: the game runs as its exe is', e);
+}
+
 try {
     globalThis.drtOnline = host.install(); // for the Frida REPL: drtOnline.core.statusText()
 } catch (e) {

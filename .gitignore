@@ -30,6 +30,7 @@ game_b/
 !/tests/rare-rewards.test.js
 !/tests/cheats.test.js
 !/tests/grid-screen.test.js
+!/tests/drmod.test.js
 !/tests/two_copies.ps1
 !/tests/fake_steam/
 !/tests/fake_steam/*.cpp

@@ -509,6 +509,31 @@ first redefined in JS after dr_rare_init and compared with the DLL's answers):
     With feature files and no DLL: the stock title, features off, no errors.
   - The stock exe (no .drmod, e.g. DeathRoadToCanada_frida): no-dll.js does nothing (0xa60080 isn't
     mapped there; first try wrote it and faulted).
+  - Can `.drmod` go too? (2026-12-08, stock prog.exe vs the pack's, section by section): only .text
+    differs, 364 runs (1293 bytes): 42 jumps into the dispatch stubs, 32 jumps / calls into `.drmod`'s own
+    code (0xa618b0..0xa62430 and 0xab0a40..0xab3560, e.g. 0x4901a6 -> 0xab0c60 the dr_rare_init call),
+    256 instructions repointed from the game's arrays to bigger ones in `.drmod` (0x962844.. ->
+    0xa61474.., 0x871540 -> 0xa62470, 0x876340 -> 0xa89470, ...), 34 constants (`cmp x, 4` -> 8 and 3 -> 7, likely
+    the party limit, record sizes 0x4e08 -> 0x27008, 0x9c10 -> 0x4e010, 0x140 -> 0x280). `.drmod` is 0x53572
+    bytes but only 7652 non-zero: initial data at 0xa61000..0xa62fff, code at 0xab0000..0xab3572; the
+    rest is the zeroed bigger arrays. So it is the feature pack's exe side (likely the bigger party), not just the DLL's
+    loader: removing it means JS doing the same to the stock exe at spawn (reserve 0xa60000, write the
+    364 patches, the 32 hooked pieces of code and the initial data).
+- 47, part 1 (owner, 2026-12-08: the JS patches the stock exe at spawn): `frida/src/drmod.js`, run by
+  index.js before the host installs anything. With DRTC_TEST_DRMOD_FROM=<a copy of the pack's exe> and no
+  `.drmod` mapped, it reads that exe, takes its section and the .text runs that differ from the running
+  exe (refused if the sizes differ, `.drmod` isn't at 0xa60000 or more than 4096 bytes differ), puts the
+  section at 0xa60000 and writes the runs. 0xa60000 is taken in the stock exe's process: Windows puts the
+  main thread's stack (2 MB reserve, the exe's SizeOfStackReserve) right after the image, which ends there
+  (the pack's longer image pushes it on). The stack grows down from 0xc60000, so its lowest 0x54000 bytes
+  are committed for `.drmod` and the thread's stack floor (32-bit TEB +0xe0c, DeallocationStack, found by
+  its value) raised to 0xab4000: a stack 1.7 MB deep overflows as usual instead of running into it.
+  `node tests/drmod.test.js`: 14 checks. Scratch copy (the pack's scripts, DLL, three feature files),
+  title then a run: the stock exe + this and the pack's exe give the same log lines and screens (the
+  rare-rewards / cheats slots in JS, Mod tab, wrench); stock exe + this + no DLL: as the pack's exe with
+  no DLL. (One no-DLL run stood at Multiplayer Settings at 42 s; the rerun didn't: likely the desk's
+  mouse over the window.) Next: the bytes from JS instead of the pack's exe (the dispatch stubs, the 32
+  hooked pieces, the initial data, the bigger arrays anywhere), piece by piece, compared with these.
 
 **2026-12-04: Frida host, step 1 (`frida/`, see frida/README.md).** JavaScript now drives dr_online.dll
 instead of the feature pack's closed bridge: new exports `drt_claim_host/start/tick/key/stop/status`;
