@@ -27,6 +27,7 @@
 // over each button, a long label, a held arrow key: drive() below); =3: driven, with these in the slots.
 
 const log = require('../log');
+const { afterRareInit } = require('../rare-init');
 const win = () => require('../win32');
 
 const A = {
@@ -288,19 +289,7 @@ class MainMenu {
 
     watchInit() {
         this.zero = Memory.alloc(4);
-        const hook = m => {
-            if (m.name.toLowerCase() !== 'dr_rare_unlocks.dll' || this.initHooked) return;
-            const init = m.findExportByName('dr_rare_init');
-            if (!init) return;
-            this.initHooked = true;
-            const self = this;
-            Interceptor.attach(init, {
-                onEnter(a) { self.initArg = a[0]; },
-                onLeave() { try { self.afterInit(m); } catch (e) { self.fail('after dr_rare_init', e); } },
-            });
-        };
-        const m = Process.findModuleByName('dr_rare_unlocks.dll');
-        if (m) hook(m); else Process.attachModuleObserver({ onAdded: hook });
+        afterRareInit('main menu', (m, p) => { this.initArg = p; try { this.afterInit(m); } catch (e) { this.fail('after dr_rare_init', e); } });
     }
 
     afterInit(m) {

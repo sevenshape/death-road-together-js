@@ -329,6 +329,42 @@ first redefined in JS after dr_rare_init and compared with the DLL's answers):
   label scrolls while hovered, cut otherwise). `node tests/main-menu.test.js`: 50 checks (with the ini
   rules, text-size.js's textLevel). Bench (its
   copies turn main-menu on): ours in the slots in both, no errors.
+- 45, rare-rewards part 1 (done): `frida/src/modules/rare-rewards.js`. A character may wear a collected rare's
+  parts: an appearance field (+0xbe, +0xc6, +0xc8, +0xca, +0xc4, +0xc0, +0xc2) holding 0x4000 + i names
+  collection entry i; the DLL wraps the game's functions that read them. Ported (each slot: the game function):
+  - 5 (0x42b170, eax = a character's index; the character maker's preview): the rare ids zeroed for the
+    original, put back after (those still collected).
+  - 6 (0x4609e0, a, char, c; draws a character): the 0x44 bytes from +0x94 saved; the rare head entries
+    remembered for 24 (+0xc0's if its second look may be a first head part, +0xc2's if a second: the DLL's
+    table +0x4c1b0, a byte per special for small / large bodies, bit 0 any body part = rare-collection.js's
+    fits); the ids resolved as dr_party_appearance (mode 0) keeping +0xd0 / +0xd6; the original; all put back.
+  - 7 (0x45b580, a, char), 12 (0x45cff0, char, b, c, d): resolved (mode 1) around the original.
+  - 8 (0x429a30, char, x): resolved (mode 1); with a special (+0xd4) the sprite ((x | 0x7fffffe) + 7 special)
+    * 32 + the body's table (0x86c96c, or 0x86ca3c + 32 [0x86c8b0] for a large body), else the original.
+  - 24 (its original is a bare ret; called while 6's original draws: a, b, out +0x10 / +0x14 / +0x18): for
+    the character 6 remembered, the head entries' sprites; in the DLL's cosmetics QA (its +0x14fc64) two
+    different entries set its +0x152cd4 (written into the DLL while it is there: its per-frame code reads it).
+  - 25 (0x42be70, the "Custom Character" screen's function): every collected rare's perk and trait into the
+    lists (recruit.js's register, the DLL's +0x2960), then the original with its arguments untouched (a
+    thunk: call, then jmp through the original; 5's is push eax / call too).
+  Slot masks (+0x4c010) and feature names (+0x4c3cc) read from the DLL file: bit 1 rare-rewards for 1-12, 21,
+  24, 25; slot 0 is rare-rewards (the collect, rare-collection.js's) and cheats (bit 2: the one-use next
+  survivor guarantee, "dr-next-recruit-apply"), so it goes with cheats; 4 (a picker: fills the DLL's grid list
+  +0x491e8, opens its screen +0x13a70) goes with the grid screen (cheats). Left for part 2: 1-3 (the
+  appearance arrows: rare ids in the cycle), 9-11 (the rare perk / trait markers), 21.
+  One hook after dr_rare_init (`frida/src/rare-init.js`; main-menu.js uses it too): a listener attached there
+  after qa-words.js's never had its onLeave called (that onLeave detaches listeners).
+  A/B (DRTC_TEST_RARE_REWARDS=1 / 2): at each DLL handler, ours on a byte overlay; at the original's
+  trampoline what the original sees (the character's 0x44 bytes, 6's remembered entries, 25's lists) and
+  what is left after are compared, the DLL's state carried on. =2 also puts collected rares' parts on the
+  party and the characters the slots saw, and clicks through the character maker with SDL pointer events
+  (Random, an arrow, the HEAD / BODY tab, PERK and a perk; calls made from the JS would pass Interceptor's
+  hooks by). Scratch copy (6 rares, `cyoa{ do-char-maker }`): 69070 checks, 0 mismatches; 5, 6 (all four
+  head cases), 7, 12, 24, 25 ran; 8 didn't (nothing on these screens calls 0x429a30: in the unit test).
+  =3 live: the maker's preview wears the rares' parts, no errors. `node tests/rare-rewards.test.js`: 377
+  checks (the part table against the DLL's bytes). Bench (rare-rewards off there; main-menu through the
+  shared hook): join, the run, the guest draws the host's world, no errors in either copy. (The bench needs
+  the Steam client running: the fake Steam forwards SteamAPI_Init to the real DLL.)
 
 **2026-12-04: Frida host, step 1 (`frida/`, see frida/README.md).** JavaScript now drives dr_online.dll
 instead of the feature pack's closed bridge: new exports `drt_claim_host/start/tick/key/stop/status`;
