@@ -8,8 +8,8 @@
 //   dr-grid-begin        ( title -- )    a new picker grid (the title cut to 0x4f)
 //   dr-grid-entry        ( id name hover-text sprite gold? -- )   an entry (at most 0x400)
 //   dr-grid-loot         ( sprite -- )   the last entry's next loot icon (6; 0 ignored)
-//   dr-grid-open         ( -- )          shows the grid (the DLL's screen; it answers with dr-grid-picked /
-//                                        dr-grid-cancelled)
+//   dr-grid-open         ( -- )          shows the grid (grid-screen.js's screen, or while that is left to the
+//                                        DLL its own; it answers with dr-grid-picked / dr-grid-cancelled)
 // The grid's screen and the DLL code that keeps a held mission time held (its per-frame handler and others,
 // in the exe's dispatch slots) still read the DLL's own copies: so while the DLL is there its word also runs
 // on the same arguments (it is the one that shows the grid), and its state is compared with this one's (A/B,
@@ -42,7 +42,8 @@ function holdMissionTime(s, flag, time) {
 // the grid as the DLL keeps it (strings as byte arrays)
 class Grid {
     constructor() { this.title = new Uint8Array(TITLE); this.entries = []; this.shown = 0; this.r264 = 0; this.r268 = 0; this.r270 = 0; this.r274 = 0; }
-    begin(title) { this.title = field(title, TITLE); this.entries = []; this.r264 = 0; this.r268 = -1; this.r270 = -1; this.r274 = -1; }
+    // (snprintf into the title: the bytes after its NUL are what the last title left there)
+    begin(title) { const t = this.title.slice(), b = title.slice(0, TITLE - 1); t.set(b); t[b.length] = 0; this.title = t; this.entries = []; this.r264 = 0; this.r268 = -1; this.r270 = -1; this.r274 = -1; this.began = (this.began || 0) + 1; }
     entry(id, name, hover, sprite, gold) {
         if (this.entries.length >= GRID_MAX) return;
         const e = new Uint8Array(ENTRY);
@@ -110,7 +111,7 @@ class CheatWords {
             def('dr-grid-begin', p => this.gridWord(p, 'dr-grid-begin', ['s'], ([t]) => this.grid.begin(t)));
             def('dr-grid-entry', p => this.gridWord(p, 'dr-grid-entry', ['i', 'i', 's', 's', 'i'], ([gold, sprite, hover, name, id]) => this.grid.entry(id, name, hover, sprite, gold)));
             def('dr-grid-loot', p => this.gridWord(p, 'dr-grid-loot', ['i'], ([s]) => this.grid.loot(s)));
-            def('dr-grid-open', p => this.gridWord(p, 'dr-grid-open', [], () => this.grid.open()));
+            def('dr-grid-open', p => this.openWord(p));
         }
         const dllThere = !!this.dllModule(), missing = WORDS.filter(w => dllThere && !this.dll[w]);
         const targets = WORDS.filter(w => !missing.includes(w) && v.find(w));
@@ -180,6 +181,12 @@ class CheatWords {
         const time = holdMissionTime(this.hold, f, this.time.readU32());
         this.time.writeU32(time);
         if (this.viaDll(p, 'dr-hold-mission-time', ['i'], [f])) this.compareHold(`dr-hold-mission-time ${f}`, time);
+    }
+    // dr-grid-open: grid-screen.js's screen while it is in (the DLL's word not run: it would open its own)
+    openWord(p) {
+        const gs = this.core.modules && this.core.modules.GridScreen;
+        if (gs && gs.takesOpen()) { this.grid.open(); gs.open(this.grid); return; }
+        this.gridWord(p, 'dr-grid-open', [], () => this.grid.open());
     }
     gridWord(p, word, kinds, fn) {
         const a = this.take(p, kinds);

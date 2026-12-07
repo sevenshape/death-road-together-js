@@ -36,6 +36,7 @@ for (let i = 1; i < W.GRID_MAX + 3; i++) g.entry(i, bytes('a'), bytes(''), 0, 0)
 check(g.entries.length === W.GRID_MAX, 'at most 0x400 entries');
 g.begin(bytes('again'));
 check(g.entries.length === 0 && str(g.title, 0, 0x50) === 'again', 'begin empties it');
+check(g.title[6] === 0x78 && g.title[0x4f] === 0, 'begin: the bytes after the new title NUL as the last one left them (snprintf)');
 check(!g.shown && (g.open(), g.shown === 1), 'open');
 
 console.log(`cheat words: ${checks} checks passed`);

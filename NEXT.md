@@ -418,6 +418,26 @@ first redefined in JS after dr_rare_init and compared with the DLL's answers):
   mismatches; 20's run, snapshot and held paths. =3 live: the guarantees applied, the queue file written,
   the log lines. `node tests/cheats.test.js`: 34 checks. Bench: no errors. Left: 4 and the grid screen (part
   2).
+- 45, cheats part 2a (done): `frida/src/modules/grid-screen.js`, the DLL's picker-grid screen (cheats.df's
+  dr-grid-* words; the DLL's +0x13a70 builder, +0x13f20 BACK, +0x13f70 cells, +0x14650 scrollbar, +0x14920
+  hover panel, the grid part of slot 15's event filter +0x15090 (wheel 2 rows, Page Down / Up 12, Escape),
+  the per-frame entry under the pointer (its per-frame handler, +0xa555)). Its state: entries +0xe91e8 (not
+  +0x491e8), the rest +0x14a1e8 - +0x14a2dc. Live: our own copy of that state, our handlers, slot 15
+  wrapped (whatever was there first, then ours), the pointer found in tick; cheat-words.js's dr-grid-open
+  opens ours (the DLL's word not run); the DLL's slot 4 still opens its own screen (part 2b). cheat-words.js:
+  the title as snprintf leaves it (the bytes after its NUL kept: an A/B difference only).
+  A/B (DRTC_TEST_GRID=1): Interceptor on the DLL's handlers (the game calls them from its own loop) and on
+  the game functions they call (filtered by return address); ours runs at their leave on what they saw (the
+  state, the scene, the pointer, the widget: closing the screen reuses it), its calls and writes compared.
+  The drive (=1 / 2): on the title, ten grids of 0 - 400 entries opened by the words; SDL motion, wheel, key
+  and button events: hover, scroll, page keys, the scrollbar, a pick / Escape / BACK. Scratch copy:
+  1287510 checks, 0 mismatches; every path ran (the entry under the pointer is checked only when the pointer
+  hasn't just moved and the screen wasn't just built: the DLL found it earlier in the frame). =2 live: the
+  same rounds, no errors; screenshot: the cells, gold frames, the thumb, the hover panel's lines and loot.
+  `node tests/grid-screen.test.js`: 76 checks. Bench (`-Features cheats`): the screen in JS on both copies,
+  the run, the guest draws the host's world, no errors. Left: slot 4 (part 2b: the maker's picker label, opening
+  the grid with the parts on offer; kind >= 0's paths in the cells: the green current value, the part set,
+  the maker refreshed, fitted / scaled names).
 
 **2026-12-04: Frida host, step 1 (`frida/`, see frida/README.md).** JavaScript now drives dr_online.dll
 instead of the feature pack's closed bridge: new exports `drt_claim_host/start/tick/key/stop/status`;
