@@ -286,15 +286,20 @@ class Recruit {
     desc(kind, i) {
         const r = this.record(kind, i);
         if (!r) return '';
-        const own = r.add(R.desc).readCString() || '';
-        if (!r.add(R.apply).readPointer().equals(this.applyWord(kind))) return own;
+        const rare = this.rareDesc(kind, r);
+        return rare === null ? r.add(R.desc).readCString() || '' : rare;
+    }
+    // a record's description built from its rare's collection entry (the DLL's +0x12f80; also the rare-rewards
+    // slot 21's), or null: not a rare's (its apply word isn't ours) or no rare with that name
+    rareDesc(kind, r) {
+        if (!r.add(R.apply).readPointer().equals(this.applyWord(kind))) return null;
         const c = this.collection;
         const n = c ? c.rareCount() : 0, name = r.readCString() || '';
         for (let k = 0; k < n; k++) {
             const e = c.table.subarray(k * RC.ENTRY, (k + 1) * RC.ENTRY);
             if (cstr(e, kind ? F.trait : F.perk, 0x28) === name) return describeRare(e, kind, id => this.weapon(id));
         }
-        return own;
+        return null;
     }
     weapon(id) {
         const w = this.weaponAt(id);

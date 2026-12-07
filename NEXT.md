@@ -365,6 +365,29 @@ first redefined in JS after dr_rare_init and compared with the DLL's answers):
   checks (the part table against the DLL's bytes). Bench (rare-rewards off there; main-menu through the
   shared hook): join, the run, the guest draws the host's world, no errors in either copy. (The bench needs
   the Steam client running: the fake Steam forwards SteamAPI_Init to the real DLL.)
+- 45, rare-rewards part 2 (done): the rest of the feature's slots in `rare-rewards.js`:
+  - 1, 2, 3 (0x42b6a0 / 0x42b720 / 0x42b7b0, b, event: the maker's appearance arrows right / left, and the
+    label, which goes left when clicked left of its centre): on a click the field (b +0xe8, a character's
+    part) steps through its b +0xfc plain values, then each collected rare offering that part kind (the DLL's
+    +0x18a20, field to kind by its +0x5b6f0), wrapping (a rare not offered there counts as 0); then the
+    generic button handler (0x47acf0, 3) and b +0xf8 (field, b +4). Event 0 on a rare id: the generic
+    handler only. Anything else: the original.
+  - 9 (0x489120, an entry of the perk / trait list; b +4 modulo the list), 10 / 11 (0x42b9e0 / 0x42b910: the
+    maker's PERK / TRAIT, the current character's +0x44 / +0x6c by name): the original, then on its draw (6)
+    a rare's record (+0x12c) gets a gold frame (0x447e10, the button's size over the unit [0x4d14ac] less 1;
+    the draw state put back); the DLL's cosmetics QA bits (+0x14fc78: 1 / 2 the buttons, 4 << kind the list).
+  - 21 (0x4341a0, a record's description +0x28): a rare's description (recruit.js's rareDesc, the DLL's
+    +0x12f80) instead of its own; no record: an empty text.
+  A/B (=2) as part 1, also comparing the game calls the DLL makes (the button handler, the callbacks, the
+  frame's draw calls, filtered by return address) and the field as the DLL's step left it (before the
+  game's callback, which runs on its side only). The drive now also writes a rare's perk / trait name into
+  the maker's character, clicks PERK, pages the list (0x488f20, its +4 = 1) to a rare's entry and opens its
+  description. Scratch copy: 406268 checks, 0 mismatches; 1-3 (from a rare, to a rare), 9 (and its frame),
+  10, 11, 21 (a rare) ran. One run showed one slot 1 field mismatch that didn't come back in four; the DLL's
+  +0x18a20 called beside ours for every rare and kind: the same; the check now logs the details if it does.
+  =3 live: the gold frames on TRAIT and on the rare perks in the list, the rare part's label gold, the
+  rare's description. `node tests/rare-rewards.test.js`: 428 checks (the arrows' edges, the frame's sizes,
+  21's cases). Bench: join, the run, the guest draws the host's world, no errors. Left: 0 and 4 (cheats).
 
 **2026-12-04: Frida host, step 1 (`frida/`, see frida/README.md).** JavaScript now drives dr_online.dll
 instead of the feature pack's closed bridge: new exports `drt_claim_host/start/tick/key/stop/status`;

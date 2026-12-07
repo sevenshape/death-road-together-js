@@ -1,5 +1,5 @@
 'use strict';
-// The rare-rewards feature's dispatch handlers (part 1): the feature pack's (DRTC-UVULA) dr_rare_unlocks.dll
+// The rare-rewards feature's dispatch handlers: the feature pack's (DRTC-UVULA) dr_rare_unlocks.dll
 // lets a character wear a collected rare's parts: an appearance field (+0xbe .. +0xca) may hold 0x4000 + i,
 // collection entry i (rare-collection.js). The game's own code can't draw those, so the DLL wraps the game's
 // functions that read them (dispatch slots: an exe function -> .drmod stub -> the DLL's handler, which calls
@@ -16,8 +16,18 @@
 //      character slot 6 remembered, the rare head entries' sprites
 //   25 (0x42be70)                              every collected rare's perk and trait into the lists
 //      (recruit.js's register, the DLL's +0x2960), then the original (its arguments untouched)
-// Left to the DLL for now: 1-3 (the appearance buttons), 4 (the picker: with the grid screen, the cheats
-// step), 9-11 (the rare perk / trait markers), 21, and 0 (also cheats).
+//   1, 2, 3 (0x42b6a0 / 0x42b720 / 0x42b7b0, b, event: the character maker's appearance arrows, right / left /
+//      the label, which goes left when clicked left of its centre +0x10, at +0xb4): on a click the field (b +0xe8,
+//      a part of a character in 0x428bd0's table) steps through its b +0xfc plain values and then each collected
+//      rare offering that part (wrapping); the generic button handler (0x47acf0, 3) and b +0xf8 (field, b +4)
+//      after. Event 0 on a rare id: the generic handler instead of the original. Anything else: the original.
+//   9  (0x489120, b, event: an entry of the perk / trait list, [0x871524] traits), 10 / 11 (0x42b9e0 /
+//      0x42b910: the maker's PERK / TRAIT buttons, the current character's [0x71e248] +0x44 / +0x6c by name): the
+//      original, then on its draw (6) a rare's record (+0x12c) gets a gold frame (0x447e10: the button's size
+//      over the unit [0x4d14ac], less 1, at its centre; the draw state 0x4d10c0 put back)
+//   21 (0x4341a0, a record's description +0x28, a, b, c): a rare's description built from its collection
+//      entry (recruit.js's rareDesc, the DLL's +0x12f80) instead
+// Left to the DLL: 4 (the picker: with the grid screen, the cheats step) and 0 (also cheats).
 // The QA bits the DLL's own cosmetics test reads (its per-frame handler) are written into the DLL while it is
 // there.
 // Test switch DRTC_TEST_RARE_REWARDS: 1 = A/B (the DLL's handlers run; this runs beside them on a shadow and
@@ -31,12 +41,21 @@ const win = () => require('../win32');
 
 const IMAGE = 0x2e0, ENTRY = 0x560, BASE = 0x4000, SAVE = 0x94, SAVE_N = 0x44;
 const PARTS = [0xbe, 0xc6, 0xc8, 0xca, 0xc4, 0xc0, 0xc2];
-const SLOTS = [5, 6, 7, 8, 12, 24, 25];
+const SLOTS = [1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 21, 24, 25];
+const BUTTONS = [1, 2, 3, 9, 10, 11];
 // the game's
-const A = { charAt: 0x428bd0, current: 0x71e248, spritesLarge: 0x86ca3c, largeRow: 0x86c8b0, spritesSmall: 0x86c96c };
+const A = { charAt: 0x428bd0, current: 0x71e248, spritesLarge: 0x86ca3c, largeRow: 0x86c8b0, spritesSmall: 0x86c96c,
+    button: 0x47acf0, traits: 0x871524, unit: 0x4d14ac, drawState: 0x4d10c0, translate: 0x409ca0, rotate: 0x409c60, scale: 0x409ce0,
+    colour: 0x409d20, frame: 0x447e10 };
 // the DLL's (stock-runtime build)
-const DLL = { handlers: { 5: 0x8640, 6: 0x8890, 7: 0x8a40, 8: 0x8aa0, 12: 0x8d60, 24: 0xffe0, 25: 0x10150 }, table: 0x4bf70,
-    cur: 0x14fc6c, h1: 0x14fc70, h2: 0x14fc74, qaStep: 0x14fc64, qaFlag: 0x152cd4, entries: 0x620b4, count: 0x620b0 };
+const DLL = { handlers: { 1: 0x7d00, 2: 0x7d20, 3: 0x7d40, 5: 0x8640, 6: 0x8890, 7: 0x8a40, 8: 0x8aa0, 9: 0x8b40, 10: 0x8d20, 11: 0x8d40, 12: 0x8d60,
+    21: 0xfd90, 24: 0xffe0, 25: 0x10150 }, table: 0x4bf70,
+    cur: 0x14fc6c, h1: 0x14fc70, h2: 0x14fc74, qaStep: 0x14fc64, qaBits: 0x14fc78, qaFlag: 0x152cd4, entries: 0x620b4, count: 0x620b0 };
+// a part's kind by its field (the DLL's +0x5b6f0), and each kind's field (+0x4c194)
+const KIND_OF = { 0xbe: 0, 0xc0: 5, 0xc2: 6, 0xc4: 4, 0xc6: 1, 0xc8: 2, 0xca: 3 };
+const FIELD_OF = [0xbe, 0xc6, 0xc8, 0xca, 0xc4, 0xc0, 0xc2];
+// the marker's colour (floats as the DLL pushes them)
+const GOLD = [1, Math.fround(0.73), Math.fround(0.18), 1];
 
 const u16 = (b, o) => b[o] | (b[o + 1] << 8);
 // what a special may be used for (the DLL's +0x4c1b0, a byte per special for small / large bodies): bit 0 a
@@ -57,11 +76,14 @@ const isRare = (v, count) => v >= BASE && v < count + BASE;
 // The handlers, on an env (memory and the game; tests/rare-rewards.test.js gives a fake one):
 //   r8 / r16 / r32 (a), w16 / w32 (a, v), read (a, n) -> Uint8Array, write (a, bytes)
 //   charAt (i), orig (slot, args), table () -> the collection's bytes, count (), qaStep (), qaFlag (),
-//   register (i) (a collected rare's perk and trait into the lists)
+//   register (i) (a collected rare's perk and trait into the lists), f32 (a), cstr (a, n), call (name, args)
+//   (the game's: button (b, event), callback (fn, field, x), translate / rotate / scale / colour / frame),
+//   lists (kind) -> { recs, count } or null, rareDesc (record, kind) -> text or null, text (s) -> its address,
+//   empty () (an empty string's address), qaBits (bits) (the DLL's cosmetics QA)
 // s: what slot 6 remembers for slot 24 (the character; its head entries, -1 for none).
 class RewardLogic {
     constructor(env) { this.env = env; this.s = { cur: 0, h1: -1, h2: -1 }; this.paths = {}; }
-    path(k) { this.paths[k] = (this.paths[k] || 0) + 1; }
+    path(k) { this.paths[k] = (this.paths[k] || 0) + 1; this.lastPath = k; }
     // the character's ids resolved as dr_party_appearance (rare-collection.js); written back from +0x94
     resolve(ch, mode, keep) {
         const e = this.env, img = e.read(ch, IMAGE);
@@ -131,6 +153,88 @@ class RewardLogic {
         this.path(`24 h1 ${s.h1 >= 0 ? 1 : 0} h2`);
         if (e.qaStep() !== 0 && s.h1 >= 0 && s.h1 !== s.h2) e.qaFlag();
     }
+    // may collection entry i give this part kind (the DLL's +0x18a20)
+    offers(i, kind) {
+        const t = this.env.table(), e = i * ENTRY;
+        if (kind === 5 || kind === 6) return !!(partBits(look2(t, e), u16(t, e + 0xd0) !== 0) & (kind === 5 ? 2 : 4));
+        if (RC.fits(t, e, kind)) return true;
+        if (!kind) return false;
+        const v = (u16(t, e + 0xd4) & 0x3fff) || u16(t, e + 0xd2);
+        if (v <= 0xa7 && (partBits(v, u16(t, e + 0xd0) !== 0) & 1)) return false;
+        return u16(t, e + FIELD_OF[kind]) !== 0;
+    }
+    // 1 / 2 / 3: kind 1 steps right, 2 left, 3 by where it was clicked
+    arrow(slot, b, event) {
+        const e = this.env, field = e.r32(b + 0xe8), first = e.charAt(0) >>> 0;
+        const off = (field - first) >>> 0, k = off % IMAGE;
+        if (!field || off > 0x2dfff || KIND_OF[k] === undefined) { this.path(`${slot} not a part`); return e.orig(slot, [b, event]); }
+        const n = e.count();
+        if (event === 0 && isRare(e.r16(field), n)) { this.path(`${slot} rare`); return e.call('button', [b, 0]); }
+        if (event !== 3) { this.path(`${slot} other`); return e.orig(slot, [b, event]); }
+        const list = [];
+        for (let i = 0; i < n; i++) if (this.offers(i, KIND_OF[k])) list.push(BASE + i);
+        if (!list.length) { this.path(`${slot} click: none offered`); return e.orig(slot, [b, 3]); }
+        const v = e.r16(field), plain = e.r32(b + 0xfc) | 0, total = (plain + list.length) | 0;
+        const at = isRare(v, n) ? (list.indexOf(v) >= 0 ? plain + list.indexOf(v) : 0) : v;
+        let dir = slot === 2 ? -1 : 1;
+        if (slot === 3 && e.f32(b + 0x10) > e.f32(b + 0xb4)) dir = -1;
+        const r = ((at + total + dir) | 0) % total, next = r - plain >= 0 ? list[r - plain] : r;
+        this.path(`${slot} click${isRare(v, n) ? ' from a rare' : ''}${r - plain >= 0 ? ' to a rare' : ''}`);
+        e.w16(field, next & 0xffff);
+        const ret = e.call('button', [b, 3]), cb = e.r32(b + 0xf8);
+        if (cb) e.call('callback', [cb, field, e.r32(b + 4)]);
+        return ret;
+    }
+    slot1(b, event) { return this.arrow(1, b, event); }
+    slot2(b, event) { return this.arrow(2, b, event); }
+    slot3(b, event) { return this.arrow(3, b, event); }
+    // a rare's record gets the gold frame on its button
+    marker(b, rec, bits) {
+        const e = this.env;
+        if (!rec || !e.r32(rec + 0x12c)) return;
+        const u = e.f32(A.unit), w = e.f32(b + 0x28), h = e.f32(b + 0x2c);
+        if (!(0 >= u || u >= w || u >= h)) { // (as the DLL's ucomiss: NaN draws)
+            this.path('marker');
+            const saved = e.read(A.drawState, 0x60);
+            e.call('translate', [e.f32(b + 0x10), e.f32(b + 0x14)]);
+            e.call('rotate', [0]);
+            e.call('scale', [u]);
+            e.call('colour', GOLD);
+            e.call('frame', [Math.fround(w / u - 1), Math.fround(h / u - 1)]);
+            e.write(A.drawState, saved);
+        } else this.path('marker: too small');
+        if (e.qaStep()) e.qaBits(bits);
+    }
+    slot9(b, event) {
+        const e = this.env, kind = e.r32(A.traits) ? 1 : 0, l = e.lists(kind), n = l ? l.count : 0;
+        const rec = n > 0 ? l.recs + ((((e.r32(b + 4) | 0) % n) + n) % n) * 0x138 : 0;
+        const r = e.orig(9, [b, event]);
+        if (event === 6) { this.path(`9 draw ${kind ? 'trait' : 'perk'}`); this.marker(b, rec, 4 << kind); }
+        return r;
+    }
+    perkButton(slot, kind, b, event) {
+        const e = this.env, r = e.orig(slot, [b, event]);
+        if (event !== 6) return r;
+        const ch = e.charAt(e.r32(A.current));
+        if (!ch) return r;
+        const l = e.lists(kind);
+        if (!l || !l.recs || l.count <= 0) return r;
+        const name = e.cstr(ch + (kind ? 0x6c : 0x44), 0x100);
+        let rec = 0;
+        for (let i = 0; i < l.count; i++) if (e.cstr(l.recs + i * 0x138, 0x100) === name) { rec = l.recs + i * 0x138; break; }
+        this.path(`${slot} draw${rec ? '' : ' (not listed)'}`);
+        this.marker(b, rec, 1 << kind);
+        return r;
+    }
+    slot10(b, event) { return this.perkButton(10, 0, b, event); }
+    slot11(b, event) { return this.perkButton(11, 1, b, event); }
+    slot21(text, a, b, c) {
+        const e = this.env, rec = (text - 0x28) >>> 0;
+        let s = null;
+        if (rec) s = e.rareDesc(rec, e.r32(A.traits) ? 1 : 0);
+        this.path(`21 ${!rec ? 'no record' : s === null ? 'own' : 'rare'}`);
+        return e.orig(21, [!rec ? e.empty() : s === null ? text : e.text(s), a, b, c]);
+    }
     // before the original (which the thunk then jumps to with its arguments untouched)
     slot25() {
         const e = this.env, n = e.count();
@@ -147,6 +251,13 @@ class RareRewards {
         this.ab = { checks: 0, mismatches: 0, said: 0 };
         this.installed = false; this.boots = 0; this.driveTick = 0; this.seen = new Set();
         this.charAt = new NativeFunction(ptr(A.charAt), 'uint32', ['int'], 'mscdecl');
+        const g = (a, r, args) => new NativeFunction(ptr(a), r, args, 'mscdecl');
+        const button = g(A.button, 'int', ['uint32', 'int']), translate = g(A.translate, 'void', ['double', 'double']), rotate = g(A.rotate, 'void', ['double']),
+            scale = g(A.scale, 'void', ['double']), colour = g(A.colour, 'void', ['float', 'float', 'float', 'float']), frame = g(A.frame, 'void', ['float', 'float']);
+        const callbacks = new Map();
+        this.game = { button, translate, rotate, scale, colour, frame,
+            callback: (fn, field, x) => { if (!callbacks.has(fn)) callbacks.set(fn, g(fn, 'void', ['uint32', 'uint32'])); callbacks.get(fn)(field, x); } };
+        this.textBuf = Memory.alloc(0x960); this.emptyText = Memory.alloc(4);
         this.watchInit();
     }
     bind() {}
@@ -168,6 +279,14 @@ class RareRewards {
             qaStep: () => (self.dll ? self.dll.base.add(DLL.qaStep).readU32() : 0),
             qaFlag: () => { if (self.dll) self.dll.base.add(DLL.qaFlag).writeU8(1); },
             register: i => self.recruit && self.recruit.register(self.collection.table.subarray(i * ENTRY, (i + 1) * ENTRY)),
+            f32: a => P(a).readFloat(), cstr: (a, n) => (P(a).readCString() || '').slice(0, n),
+            call: (name, args) => self.game[name](...args),
+            lists: kind => { const l = self.recruit && self.recruit.findLists(); return l ? { recs: l[kind].recs.toUInt32(), count: l[kind].count.readS32() } : null; },
+            rareDesc: (rec, kind) => (self.recruit ? self.recruit.rareDesc(kind, P(rec)) : null),
+            // (the DLL builds it on its stack: the original only reads it during the call)
+            text: str => { const b = self.textBuf, n = Math.min(str.length, 0x95f); for (let k = 0; k < n; k++) b.add(k).writeU8(str.charCodeAt(k) & 0xff); b.add(n).writeU8(0); return b.toUInt32(); },
+            empty: () => self.emptyText.toUInt32(),
+            qaBits: bits => { if (self.dll) { const q = self.dll.base.add(DLL.qaBits); q.writeU32(q.readU32() | bits); } },
         };
     }
 
@@ -207,11 +326,13 @@ class RareRewards {
         this.cells = Memory.alloc(4 * 40);
         for (const i of SLOTS) this.cells.add(4 * i).writePointer(this.originalAt[i]);
         this.code = Memory.alloc(Process.pageSize);
-        const sig = { 6: ['uint32', ['uint32', 'uint32', 'uint32']], 7: ['uint32', ['uint32', 'uint32']], 8: ['uint32', ['uint32', 'uint32']],
+        const button = ['int', ['uint32', 'int']];
+        const sig = { 1: button, 2: button, 3: button, 9: button, 10: button, 11: button, 21: ['uint32', ['uint32', 'uint32', 'uint32', 'uint32']],
+            6: ['uint32', ['uint32', 'uint32', 'uint32']], 7: ['uint32', ['uint32', 'uint32']], 8: ['uint32', ['uint32', 'uint32']],
             12: ['uint32', ['uint32', 'uint32', 'uint32', 'uint32']], 24: ['void', ['uint32', 'uint32', 'uint32', 'uint32', 'uint32']] };
         this.sig = sig;
-        const fn = i => new NativeFunction(this.originalAt[i], ...sig[i], 'mscdecl');
-        this.orig = { 6: fn(6), 7: fn(7), 8: fn(8), 12: fn(12), 24: fn(24) };
+        const PLAIN = [1, 2, 3, 6, 7, 8, 9, 10, 11, 12, 21, 24];
+        this.orig = Object.fromEntries(PLAIN.map(i => [i, new NativeFunction(this.originalAt[i], ...sig[i], 'mscdecl')]));
         this.logic = new RewardLogic(this.liveEnv());
         const L = this.logic, guard = (i, body) => new NativeCallback((...a) => {
             try { return body(...a); } catch (e) { this.fail(`slot ${i}`, e); return this.orig[i](...a); }
@@ -219,6 +340,9 @@ class RareRewards {
         this.callbacks = {
             6: guard(6, (a, ch, c) => { this.note(ch); return L.slot6(a, ch, c); }), 7: guard(7, (a, ch) => { this.note(ch); return L.slot7(a, ch); }), 8: guard(8, (ch, x) => L.slot8(ch, x)),
             12: guard(12, (ch, b, c, d) => L.slot12(ch, b, c, d)), 24: guard(24, (a, b, c, d, e) => L.slot24(a, b, c, d, e)),
+            1: guard(1, (b, ev) => L.slot1(b, ev)), 2: guard(2, (b, ev) => L.slot2(b, ev)), 3: guard(3, (b, ev) => L.slot3(b, ev)),
+            9: guard(9, (b, ev) => L.slot9(b, ev)), 10: guard(10, (b, ev) => L.slot10(b, ev)), 11: guard(11, (b, ev) => L.slot11(b, ev)),
+            21: guard(21, (t, a, b, c) => L.slot21(t, a, b, c)),
             // 5 takes its index in eax; 25 passes its arguments through
             5: new NativeCallback(index => { try { L.slot5(index); } catch (e) { this.fail('slot 5', e); this.orig[5](index); } }, 'void', ['int'], 'mscdecl'),
             25: new NativeCallback(() => { try { L.slot25(); } catch (e) { this.fail('slot 25', e); } }, 'void', [], 'mscdecl'),
@@ -236,7 +360,7 @@ class RareRewards {
             w.flush();
         });
         this.orig[5] = new NativeFunction(at5o, 'void', ['int'], 'mscdecl');
-        this.entries = Object.assign({ 5: at5, 25: at25 }, Object.fromEntries([6, 7, 8, 12, 24].map(i => [i, this.callbacks[i]])));
+        this.entries = Object.assign({ 5: at5, 25: at25 }, Object.fromEntries(PLAIN.map(i => [i, this.callbacks[i]])));
     }
 
     // the DLL's state (slot 6's remembered character and head entries), as ours
@@ -252,6 +376,26 @@ class RareRewards {
         this.watching = true;
         const self = this, frames = Object.fromEntries(SLOTS.map(i => [i, []]));
         const top = i => frames[i][frames[i].length - 1];
+        this.dllRange = [m.base, m.base.add(m.size)];
+        this.stack = [];
+        // the DLL's own calls of the game (not the originals' calls of them), into the innermost frame
+        const watch = (name, read) => Interceptor.attach(ptr(A[name]), { onEnter() {
+            const fr = self.stack[self.stack.length - 1];
+            if (!fr || !self.fromDll(this.returnAddress)) return;
+            try {
+                fr.dllCalls.push(`${name}(${read(this.context.esp)})`);
+                // the field as the DLL's step left it (the game's callback after it may change it again)
+                if (name === 'button' && fr.field && fr.fieldStepped === undefined) fr.fieldStepped = ptr(fr.field).readU16();
+            } catch (e) { self.fail('A/B game calls', e); }
+        } });
+        const at = (sp, k) => sp.add(4 + 4 * k);
+        watch('button', sp => `${at(sp, 0).readU32()},${at(sp, 1).readS32()}`);
+        watch('translate', sp => `${at(sp, 0).readDouble()},${at(sp, 2).readDouble()}`);
+        watch('rotate', sp => `${at(sp, 0).readDouble()}`);
+        watch('scale', sp => `${at(sp, 0).readDouble()}`);
+        watch('colour', sp => [0, 1, 2, 3].map(k => at(sp, k).readFloat()).join());
+        watch('frame', sp => `${at(sp, 0).readFloat()},${at(sp, 1).readFloat()}`);
+        this.watchedCallbacks = new Set();
         for (const i of SLOTS) {
             if (i !== 24) {
                 Interceptor.attach(this.originalAt[i], {
@@ -264,6 +408,18 @@ class RareRewards {
                 onLeave(r) { const fr = frames[i].pop(); if (fr) { try { self.after(i, fr, r); } catch (e) { self.fail(`A/B slot ${i}`, e); } } },
             });
         }
+    }
+    fromDll(p) { return p.compare(this.dllRange[0]) >= 0 && p.compare(this.dllRange[1]) < 0; }
+    watchCallback(fn) {
+        if (!fn || this.watchedCallbacks.has(fn)) return;
+        this.watchedCallbacks.add(fn);
+        const self = this;
+        Interceptor.attach(ptr(fn), { onEnter() {
+            const fr = self.stack[self.stack.length - 1];
+            if (!fr || !self.fromDll(this.returnAddress)) return;
+            const sp = this.context.esp;
+            fr.dllCalls.push(`callback(${fn},${sp.add(4).readU32()},${sp.add(8).readU32()})`);
+        } });
     }
     // a byte overlay over live memory; writes after ours's call of the original are kept apart
     shadowEnv(fr) {
@@ -278,11 +434,16 @@ class RareRewards {
             orig: (slot, args) => { fr.ours = { args: args.map(v => v >>> 0), seen: fr.ch ? read(fr.ch + SAVE, SAVE_N) : null, s: Object.assign({}, this.logic.s) }; fr.called = true; return 0; },
             qaFlag: () => { fr.qa = true; },
             register: i => { fr.registered.push(i); },
+            call: (name, args) => { fr.ourCalls.push(`${name}(${args.map(v => (name === 'button' ? v | 0 : name === 'callback' ? v >>> 0 : v)).join()})`); return 0; },
+            text: str => { fr.ourText = str; return 0x7fff0000; },
+            empty: () => { fr.ourText = ''; return 0x7fff0004; },
+            qaBits: bits => { fr.qaBits |= bits; },
         });
     }
     before(i, a, ctx) {
         const args = [0, 1, 2, 3, 4].map(k => a[k].toUInt32());
-        const fr = { i, args, called: false, afterWrites: new Map(), registered: [], ours: null, dll: null, left: null, qa: false };
+        const fr = { i, args, called: false, afterWrites: new Map(), registered: [], ours: null, dll: null, left: null, qa: false, ourCalls: [], dllCalls: [], qaBits: 0 };
+        if (BUTTONS.includes(i)) { fr.field = i <= 3 ? ptr(args[0]).add(0xe8).readU32() : 0; if (fr.field) fr.fieldWas = new Uint8Array(ptr(fr.field).readByteArray(2)); if (i <= 3) this.watchCallback(ptr(args[0]).add(0xf8).readU32()); fr.qaBefore = this.dll.base.add(DLL.qaBits).readU32(); }
         const L = this.logic, liveEnv = L.env, env = this.shadowEnv(fr);
         this.syncFromDll();
         const sBefore = Object.assign({}, L.s);
@@ -298,10 +459,13 @@ class RareRewards {
             else if (i === 8) fr.ret = L.slot8(args[0], args[1]);
             else if (i === 12) L.slot12(args[0], args[1], args[2], args[3]);
             else if (i === 24) L.slot24(...args);
+            else if (BUTTONS.includes(i)) L[`slot${i}`](args[0], args[1] | 0);
+            else if (i === 21) L.slot21(args[0], args[1], args[2], args[3]);
             else { L.slot25(); fr.ours = { args: [], seen: null, s: Object.assign({}, L.s) }; } // (its thunk then jumps to the original)
         } finally { L.env = liveEnv; }
         fr.read = env.read; fr.sAfter = Object.assign({}, L.s);
         L.s = sBefore;
+        this.stack.push(fr);
         // 25: ours on the real lists, kept to compare, then the lists as they were (the DLL adds its own)
         if (i === 25 && fr.lists) {
             for (const k of fr.registered) liveEnv.register(k);
@@ -315,11 +479,33 @@ class RareRewards {
         if (fr.ch) d.seen = new Uint8Array(ptr(fr.ch + SAVE).readByteArray(SAVE_N));
         if (i === 5) d.args = [ctx.eax.toUInt32()];
         if (i === 25) d.lists = this.listText(this.listBytes());
+        if (BUTTONS.includes(i)) d.args = [0, 1].map(k => ctx.esp.add(4 + 4 * k).readU32());
+        if (i === 21) { const t = ctx.esp.add(4).readPointer(); d.text = t.toUInt32() === fr.args[0] ? null : t.readCString() || ''; d.rest = [2, 3, 4].map(k => ctx.esp.add(4 * k).readU32()); }
         return d;
     }
     leftOriginal(i, fr) { return fr.ch ? new Uint8Array(ptr(fr.ch + SAVE).readByteArray(SAVE_N)) : null; }
     after(i, fr, r) {
+        if (this.stack[this.stack.length - 1] === fr) this.stack.pop();
         const hex = b => (b ? Array.from(b, x => x.toString(16).padStart(2, '0')).join('') : 'none');
+        if (BUTTONS.includes(i) || i === 21) {
+            if (fr.ours && fr.dll) {
+                if (i === 21) {
+                    const ours = fr.ourText === undefined ? null : fr.ourText;
+                    this.check('slot 21: the description the original gets', ours === null ? 'its own' : ours, fr.dll.text === null ? 'its own' : fr.dll.text);
+                    this.check('slot 21: the other arguments', fr.args.slice(1, 4).join(), fr.dll.rest.join());
+                } else this.check(`slot ${i}: the original's arguments`, `${fr.ours.args[0]},${fr.ours.args[1] | 0}`, `${fr.dll.args[0]},${fr.dll.args[1] | 0}`);
+            }
+            this.check(`slot ${i}: the game calls`, fr.ourCalls.join(' '), fr.dllCalls.join(' '));
+            // (when the original ran it may change the field itself; the callback runs on the DLL's side only)
+            if (i <= 3 && fr.field && !fr.ours) {
+                const b = this.view(fr, fr.field, fr.fieldWas);
+                if (fr.fieldStepped !== undefined && fr.fieldStepped !== ptr(fr.field).readU16()) this.logic.path(`${i} the callback changed the field`);
+                const theirs = fr.fieldStepped === undefined ? ptr(fr.field).readU16() : fr.fieldStepped;
+                if ((b[0] | (b[1] << 8)) !== theirs && this.ab.said < 30) log.error(`rare rewards A/B: slot ${i} field: was ${fr.fieldWas[0] | (fr.fieldWas[1] << 8)}, now ${ptr(fr.field).readU16()}, ours's path ${this.logic.lastPath}, plain ${ptr(fr.args[0]).add(0xfc).readS32()}, count ${this.logic.env.count()}; ours: ${fr.ourCalls.join(' ')}; the DLL's: ${fr.dllCalls.join(' ')}`);
+                this.check(`slot ${i}: the field after`, b[0] | (b[1] << 8), theirs);
+            }
+            if (fr.qaBits) this.check(`slot ${i}: the QA bits set`, fr.qaBits, this.dll.base.add(DLL.qaBits).readU32() & fr.qaBits);
+        }
         this.check(`slot ${i}: the original called`, !!fr.ours, !!fr.dll);
         if (fr.ours && fr.dll) {
             if (fr.ours.seen) this.check(`slot ${i}: the character the original sees`, hex(fr.ours.seen), hex(fr.dll.seen));
@@ -359,12 +545,12 @@ class RareRewards {
     restoreLists(lists) { const l = this.recruit.findLists(); lists.forEach((x, k) => { l[k].count.writeS32(x.n); l[k].recs.writeByteArray(x.bytes); }); }
 
     note(ch) { if (this.driving && this.seen.size < 16) this.seen.add(ch >>> 0); }
-    // the test drive: the party's characters wear collected rares' parts (a different mix every 3 s)
     // the test drive: the party's characters, and those the handlers were seen with (the character maker's), wear
-    // collected rares' parts (a different mix every 3 s); in the character maker the pointer clicks (SDL events,
-    // so the game's own input runs the handlers: calls from here would pass Interceptor's hooks by) Random
-    // (0x42c780), an arrow (0x42b6a0) and the HEAD / BODY tab (0x42b640) by turns, and every 8th step PERK
-    // (0x42b9e0), a perk in its list, then Good
+    // collected rares' parts (a different mix every 3 s), and the current character a rare's perk and trait; in
+    // the character maker the pointer clicks (SDL events, so the game's own input runs the handlers: calls from
+    // here would pass Interceptor's hooks by) Random (0x42c780), the arrows (0x42b6a0 / 0x42b720), the label
+    // (0x42b7b0), the HEAD / BODY tabs (0x42b640) by turns; from step 16 PERK (0x42b9e0), then its list's next
+    // page (0x488f20, +4 = 1) until a rare's entry (0x489120) shows, which is clicked (its description: 21)
     drive() {
         const c = this.collection;
         if (!c || !this.logic) return;
@@ -386,20 +572,33 @@ class RareRewards {
             PARTS.forEach((o, k) => { if ((step + i + k) % 3) ch.add(o).writeU16(BASE + ((step + i + (k >= 5 ? 0 : k)) % n)); });
             i++;
         }
+        const cur = ptr(this.charAt(ptr(A.current).readS32()));
+        if (!cur.isNull() && step < 16) {
+            const e = (step % n) * ENTRY, put = (o, from) => { const b = c.table.slice(e + from, e + from + 0x28); b[0x27] = 0; cur.add(o).writeByteArray(b); };
+            if (step % 4) put(0x44, 0x310); else cur.add(0x44).writeUtf8String('Mechanic');
+            if (step % 4 !== 1) put(0x6c, 0x338);
+        }
         if (step % 10 === 0) log.info(`rare rewards: drive step ${step} (${this.clicks || 0} clicks); ${this.abText()}`);
         const count = Math.min(ptr(0x6ca2e0).readS32(), 300), widgets = [];
         for (let k = 0; k < count; k++) { const w = ptr(0x6ca300 + k * 0x150); if (!w.add(0xbd).readU8() && w.add(0xe4).readU32()) widgets.push(w); }
-        const byHandler = h => widgets.find(w => w.add(0xe4).readU32() === h);
-        // (the list's entries share a handler made at run time: the most common one there but the frame's)
-        const listEntry = () => {
-            const seen = new Map();
-            for (const w of widgets) { const h = w.add(0xe4).readU32(); if (![0x47b960, 0x485e50, 0x47c050].includes(h)) seen.set(h, (seen.get(h) || []).concat([w])); }
-            let best = null;
-            for (const ws of seen.values()) if (ws.length > 3 && (!best || ws.length > best.length)) best = ws;
-            return best && best[0];
+        const all = h => widgets.filter(w => w.add(0xe4).readU32() === h);
+        // a perk / trait list entry for a rare's record (the entries: any handler but the frame's, b +4 the index)
+        const rareEntry = () => {
+            const l = this.recruit && this.recruit.findLists(), kind = ptr(A.traits).readU32() ? 1 : 0;
+            if (!l) return null;
+            const recs = l[kind].recs, nr = l[kind].count.readS32();
+            return widgets.find(w => {
+                if (w.add(0xe4).readU32() !== 0x489120 || nr <= 0) return false;
+                const k = ((w.add(4).readS32() % nr) + nr) % nr;
+                return recs.add(k * 0x138 + 0x12c).readS32() !== 0 && w.add(0x14).readFloat() > 60;
+            }) || null;
         };
-        const bottomRight = () => widgets.reduce((b, w) => (!b || w.add(0x10).readFloat() + w.add(0x14).readFloat() > b.add(0x10).readFloat() + b.add(0x14).readFloat() ? w : b), null);
-        const w = step % 8 === 0 ? byHandler(0x42b9e0) : step % 8 === 1 ? listEntry() : step % 8 === 2 ? bottomRight() : byHandler([0x42c780, 0x42b6a0, 0x42b640][step % 3]);
+        let w = null;
+        if (step < 16) {
+            const pick = [0x42c780, 0x42b6a0, 0x42b720, 0x42b7b0, 0x42b640][step % 5], ws = all(pick);
+            w = ws.length ? ws[step % ws.length] : null;
+        } else if (step === 16) w = all(0x42b9e0)[0] || null;
+        else if (!this.descOpened) { w = rareEntry(); if (w) this.descOpened = true; else w = all(0x488f20).find(x => x.add(4).readS32() === 1) || null; }
         if (w) { this.pointTo(w); this.clicks = (this.clicks || 0) + 1; }
     }
     pointTo(w) {

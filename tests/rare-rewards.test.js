@@ -1,8 +1,8 @@
 'use strict';
-// The rare-rewards feature's handlers, part 1 (frida/src/modules/rare-rewards.js) on a fake memory under plain
+// The rare-rewards feature's handlers (frida/src/modules/rare-rewards.js) on a fake memory under plain
 // Node: `node tests/rare-rewards.test.js`. Whether they match the DLL is checked in the game (the A/B check;
 // DRTC_TEST_RARE_REWARDS=2); these cover the rules, the DLL's part table and the paths that check didn't reach
-// (slot 8, the cosmetics QA flag, the collection shrinking under slot 5).
+// (slot 8, the cosmetics QA flag, the collection shrinking under slot 5, the arrows' edges, the frame's sizes).
 const assert = require('assert');
 const { RewardLogic, partBits, A } = require('../frida/src/modules/rare-rewards');
 const RC = require('../frida/src/modules/rare-collection');
@@ -177,6 +177,160 @@ for (const slot of [7, 12]) {
     check(t.registered.join() === '0,1,2,3,4,5' && !t.calls.length, 'slot 25: each rare registered (the thunk calls the original)');
     t.count = 0; t.registered.length = 0; t.L.slot25();
     check(!t.registered.length, 'slot 25: none collected');
+}
+
+// part 2: the fake game's drawing, lists and strings
+function setup2() {
+    const t = setup(), env = t.env, fl = new Map(), str = new Map();
+    t.fl = fl; t.str = str; t.gcalls = []; t.qbits = 0; t.texts = []; t.descs = new Map(); t.lists = [null, null];
+    env.f32 = a => (fl.has(a >>> 0) ? fl.get(a >>> 0) : 0);
+    env.cstr = a => str.get(a >>> 0) || '';
+    env.call = (name, args) => { t.gcalls.push(`${name}(${args.join()})`); if (name !== 'button') env.w32(A.drawState, 0xdead); return name === 'button' ? 0x77 : 0; };
+    env.lists = kind => t.lists[kind];
+    env.rareDesc = (rec, kind) => (t.descs.has(`${rec},${kind}`) ? t.descs.get(`${rec},${kind}`) : null);
+    env.text = s => { t.texts.push(s); return 0x7e00; };
+    env.empty = () => 0xe0;
+    env.qaBits = b => { t.qbits |= b; };
+    return t;
+}
+const fput = (t, a, v) => t.fl.set(a >>> 0, Math.fround(v));
+const W = 0x400000; // a widget
+function widget(t, { field, plain = 0, cb = 0, x = 0, cx = 0, idx = 0 } = {}) {
+    t.env.w32(W + 0xe8, field); t.env.w32(W + 0xfc, plain); t.env.w32(W + 0xf8, cb); t.env.w32(W + 4, idx);
+    fput(t, W + 0x10, cx); fput(t, W + 0xb4, x);
+}
+// the collection entries offering a part kind (the DLL's +0x18a20: cross-checked against it in the game)
+{
+    const t = setup();
+    check(t.L.offers(0, 5) === !!(partBits(20, false) & 2) && t.L.offers(0, 6) === !!(partBits(20, false) & 4), 'offers: head parts by the second look');
+    check(t.L.offers(2, 5) === true && t.L.offers(2, 6) === false, 'offers: special 87 only the first head part');
+    check(t.L.offers(3, 5) === false && t.L.offers(3, 6) === true, 'offers: second look 109 only the second');
+    check(t.L.offers(1, 0) === RC.fits(t.table, ENTRY, 0), 'offers: a body is fits');
+    check(t.L.offers(5, 1) === false, 'offers: an empty entry, a kind it has nothing for: no');
+}
+// slots 1 / 2 / 3: the maker's arrows
+{
+    const listOf = (t, kind) => [0, 1, 2, 3, 4, 5].filter(i => t.L.offers(i, kind)).map(i => BASE + i);
+    const F = 0x100000 + 0xc0; // the first head part (kind 5) of character 0
+    const t0 = setup2(), list = listOf(t0, 5);
+    check(list.length >= 2, 'arrows: the test collection offers head parts');
+    const click = (slot, v, opts = {}) => {
+        const t = setup2();
+        widget(t, Object.assign({ field: F, plain: 5 }, opts));
+        t.env.w16(F, v);
+        const r = t.L[`slot${slot}`](W, opts.event === undefined ? 3 : opts.event);
+        return { t, r, v: t.env.r16(F) };
+    };
+    let c = click(1, 4);
+    check(c.v === list[0] && c.r === 0x77 && !c.t.calls.length, 'slot 1: from the last plain value to the first rare offered');
+    check(c.t.gcalls.join(' ') === `button(${W},3)`, 'slot 1: the generic button handler (3), no callback');
+    c = click(1, 2);
+    check(c.v === 3, 'slot 1: a plain value steps');
+    c = click(1, list[list.length - 1]);
+    check(c.v === 0, 'slot 1: from the last rare: wraps to 0');
+    c = click(2, 0);
+    check(c.v === list[list.length - 1], 'slot 2: from 0 left: the last rare');
+    c = click(2, list[0]);
+    check(c.v === 4, 'slot 2: from the first rare left: the last plain value');
+    const notOffered = [0, 1, 2, 3, 4, 5].map(i => BASE + i).find(v => !list.includes(v));
+    check(notOffered !== undefined, 'arrows: the test collection has a rare that does not offer head parts');
+    c = click(1, notOffered);
+    check(c.v === 1, 'slot 1: a rare not offered here counts as 0');
+    c = click(3, 2, { x: 10, cx: 50 });
+    check(c.v === 1, 'slot 3: clicked left of the centre: left');
+    c = click(3, 2, { x: 90, cx: 50 });
+    check(c.v === 3, 'slot 3: right of it: right');
+    c = click(1, 2, { cb: 0x5000, idx: 7 });
+    check(c.t.gcalls.join(' ') === `button(${W},3) callback(${0x5000},${F},7)` && c.v === 3, 'slot 1: the callback (field, b +4) after');
+    c = click(1, list[0], { event: 0 });
+    check(c.t.gcalls.join(' ') === `button(${W},0)` && !c.t.calls.length && c.v === list[0], 'slot 1: event 0 on a rare: the generic handler only');
+    c = click(1, 2, { event: 0 });
+    check(c.t.calls.length === 1 && c.t.calls[0].args.join() === `${W},0` && !c.t.gcalls.length, 'slot 1: event 0 on a plain value: the original');
+    c = click(2, 2, { event: 6 });
+    check(c.t.calls.length === 1 && c.v === 2, 'slot 2: other events: the original');
+    c = click(1, 2, { field: 0 });
+    check(c.t.calls.length === 1 && c.t.calls[0].args.join() === `${W},3`, 'slot 1: no field: the original');
+    c = click(1, 2, { field: 0x100000 + 0xd0 });
+    check(c.t.calls.length === 1 && c.v === 2, 'slot 1: not a part field: the original');
+    c = click(1, 2, { field: 0x100000 + 0x2e000 });
+    check(c.t.calls.length === 1, 'slot 1: past the characters: the original');
+    // nothing offers the part: the original, with the click
+    const t = setup2();
+    t.count = 0;
+    widget(t, { field: 0x100000 + 0xca, plain: 5 }); t.env.w16(0x100000 + 0xca, 2);
+    t.L.slot1(W, 3);
+    check(t.calls.length === 1 && t.calls[0].args.join() === `${W},3` && t.L.paths['1 click: none offered'] === 1, 'slot 1: none offered: the original');
+    // a character other than 0 (the field's offset into the table)
+    const t2 = setup2(), F2 = 0x100000 + 3 * IMAGE + 0xc0;
+    widget(t2, { field: F2, plain: 5 }); t2.env.w16(F2, 4);
+    t2.L.slot1(W, 3);
+    check(t2.env.r16(F2) === list[0], 'slot 1: character 3\'s part');
+}
+// the gold frame (slots 9 / 10 / 11) and slot 21
+{
+    const R = 0x700000, REC = 0x138;
+    const lists = t => { t.lists[0] = { recs: R, count: 4 }; t.lists[1] = { recs: R + 0x1000, count: 3 }; t.env.w32(R + 2 * REC + 0x12c, 1); t.env.w32(R + 0x1000 + 1 * REC + 0x12c, 1); };
+    const sized = (t, w, h, u = 2) => { fput(t, A.unit, u); fput(t, W + 0x28, w); fput(t, W + 0x2c, h); fput(t, W + 0x10, 300); fput(t, W + 0x14, 40); };
+    const FRAME = (w, h, u = 2) => `translate(${Math.fround(300)},${Math.fround(40)}) rotate(0) scale(${u}) colour(${[1, Math.fround(0.73), Math.fround(0.18), 1].join()}) frame(${Math.fround(w / u - 1)},${Math.fround(h / u - 1)})`;
+    // slot 9: the list entry b +4 (modulo the list) is a rare's record
+    let t = setup2(); lists(t); sized(t, 200, 24);
+    t.env.w32(W + 4, 6); t.env.w32(A.drawState, 0x1111);
+    let r = t.L.slot9(W, 6);
+    check(r === 0x1234 && t.calls[0].slot === 9 && t.calls[0].args.join() === `${W},6`, 'slot 9: the original first');
+    check(t.gcalls.join(' ') === FRAME(200, 24), 'slot 9: a rare\'s perk: the gold frame');
+    check(t.env.r32(A.drawState) === 0x1111, 'slot 9: the draw state put back');
+    check(t.qbits === 0, 'slot 9: no QA step: no bits');
+    for (const [i, rare] of [[-2, true], [-3, false], [10, true], [1, false]]) {
+        t = setup2(); lists(t); sized(t, 200, 24); t.env.w32(W + 4, i >>> 0); t.L.slot9(W, 6);
+        check((t.gcalls.length === 5) === rare, `slot 9: entry ${i} (modulo 4) ${rare ? 'is' : 'is not'} the rare`);
+    }
+    t = setup2(); lists(t); sized(t, 200, 24); t.env.w32(W + 4, 2); t.L.slot9(W, 3);
+    check(t.calls.length === 1 && !t.gcalls.length, 'slot 9: not a draw: the original only');
+    t = setup2(); lists(t); sized(t, 200, 24); t.env.w32(A.traits, 1); t.env.w32(W + 4, 4); t.qa = 1; t.L.slot9(W, 6);
+    check(t.gcalls.length === 5 && t.qbits === 8, 'slot 9: the trait list (record 1 of 3), in the QA: bit 4 << 1');
+    t = setup2(); lists(t); sized(t, 200, 24); t.env.w32(W + 4, 2); t.qa = 1; t.L.slot9(W, 6);
+    check(t.qbits === 4, 'slot 9: a perk in the QA: bit 4');
+    t = setup2(); t.env.w32(W + 4, 2); t.L.slot9(W, 6);
+    check(t.calls.length === 1 && !t.gcalls.length, 'slot 9: no lists: the original only');
+    // too small for the frame: none (the QA bits all the same)
+    for (const [w, h, u] of [[3, 24, 4], [200, 2, 2], [200, 24, 0], [200, 24, -1]]) {
+        t = setup2(); lists(t); sized(t, w, h, u); t.env.w32(W + 4, 2); t.qa = 1; t.L.slot9(W, 6);
+        check(!t.gcalls.length && t.qbits === 4 && t.L.paths['marker: too small'] === 1, `the frame: ${w}x${h} unit ${u}: too small`);
+    }
+    t = setup2(); lists(t); sized(t, 200, 24, NaN); t.env.w32(W + 4, 2); t.L.slot9(W, 6);
+    check(t.gcalls.length === 5, "the frame: a NaN unit draws (as the DLL's compare)");
+    // slots 10 / 11: the current character's perk / trait, by name
+    const named = t => {
+        t.env.w32(A.current, 2);
+        const ch = t.env.charAt(2);
+        t.str.set(ch + 0x44, 'Rare Perk'); t.str.set(ch + 0x6c, 'Plain Trait');
+        t.str.set(R + 2 * REC, 'Rare Perk'); t.str.set(R + 0x1000 + 2 * REC, 'Plain Trait'); t.str.set(R + 0x1000 + REC, 'Rare Trait');
+        return ch;
+    };
+    t = setup2(); lists(t); sized(t, 200, 24); named(t); t.qa = 1;
+    r = t.L.slot10(W, 6);
+    check(r === 0x1234 && t.calls[0].slot === 10 && t.gcalls.join(' ') === FRAME(200, 24) && t.qbits === 1, 'slot 10: a rare perk: the frame, QA bit 1');
+    t = setup2(); lists(t); sized(t, 200, 24); named(t); t.qa = 1;
+    t.L.slot11(W, 6);
+    check(t.calls[0].slot === 11 && !t.gcalls.length && t.qbits === 0, 'slot 11: a plain trait: no frame, no bits');
+    t = setup2(); lists(t); sized(t, 200, 24); t.str.set(named(t) + 0x6c, 'Rare Trait'); t.qa = 1;
+    t.L.slot11(W, 6);
+    check(t.gcalls.length === 5 && t.qbits === 2, 'slot 11: a rare trait: the frame, QA bit 2');
+    t = setup2(); lists(t); sized(t, 200, 24); t.str.set(named(t) + 0x44, 'Nobody'); t.L.slot10(W, 6);
+    check(!t.gcalls.length && t.L.paths['10 draw (not listed)'] === 1, 'slot 10: a name not in the list: nothing');
+    t = setup2(); lists(t); sized(t, 200, 24); named(t); t.L.slot10(W, 2);
+    check(t.calls.length === 1 && !t.gcalls.length, 'slot 10: not a draw: the original only');
+    // slot 21: the record is the text less 0x28
+    t = setup2(); t.descs.set(`${R + 2 * REC},0`, "A rare's description");
+    r = t.L.slot21(R + 2 * REC + 0x28, 1, 2, 3);
+    check(r === 0x1234 && t.calls[0].slot === 21 && t.calls[0].args.join() === `${0x7e00},1,2,3` && t.texts.join() === "A rare's description", "slot 21: a rare's description to the original");
+    t = setup2(); t.env.w32(A.traits, 1); t.descs.set(`${R},1`, 'trait text');
+    t.L.slot21(R + 0x28, 4, 5, 6);
+    check(t.calls[0].args.join() === `${0x7e00},4,5,6` && t.texts.join() === 'trait text', 'slot 21: in the trait list: kind 1');
+    t = setup2(); t.L.slot21(R + 0x28, 1, 2, 3);
+    check(t.calls[0].args.join() === `${R + 0x28},1,2,3` && !t.texts.length && t.L.paths['21 own'] === 1, 'slot 21: not a rare: its own text');
+    t = setup2(); t.L.slot21(0x28, 1, 2, 3);
+    check(t.calls[0].args.join() === '224,1,2,3' && t.L.paths['21 no record'] === 1, 'slot 21: no record: an empty text');
 }
 
 console.log(`rare rewards: ${checks} checks passed`);
