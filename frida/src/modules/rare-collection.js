@@ -264,16 +264,31 @@ class RareCollection {
     readFile(path) {
         try { return parseCollection(new Uint8Array(File.readAllBytes(path))); } catch (e) { return null; }
     }
-    // the DLL's save (only without the DLL: while it is there it writes the same bytes itself)
-    save() {
+    // the DLL's save (only without the DLL: while it is there it writes the same bytes itself): with backup the
+    // old file is copied to .bak first; without (emptying it), .bak is deleted after
+    save(backup = true) {
         const tmp = `${this.path}.tmp`, bak = `${this.path}.bak`, w = s => Memory.allocUtf16String(s);
         try { const f = new File(tmp, 'wb'); f.write(serializeCollection(this.table, this.count).buffer); f.flush(); f.close(); } catch (e) {
             this.k.remove(w(tmp)); this.appendLog('Could not write collection'); return false;
         }
-        this.k.copy(w(this.path), w(bak), 0);
-        if (this.k.move(w(tmp), w(this.path), 9)) return true;
+        if (backup) this.k.copy(w(this.path), w(bak), 0);
+        if (this.k.move(w(tmp), w(this.path), 9)) { if (!backup) this.k.remove(w(bak)); return true; }
         this.appendLog('Could not commit collection');
         return false;
+    }
+    // dr-clear-rare-rewards (recruit.js): the collection emptied and saved (the DLL does its own while it is
+    // there); the entries it had, or null when it couldn't be saved
+    clearAll() {
+        this.ensureLoaded();
+        const entries = [];
+        for (let i = 0; i < this.count; i++) entries.push(this.table.slice(i * ENTRY, (i + 1) * ENTRY));
+        const was = this.count;
+        this.count = 0;
+        if (!this.findDll() && !this.save(false)) { this.count = was; return null; }
+        this.side.fill(null);
+        if (this.findDll()) this.compareTable('clear');
+        log.info(`rare collection: emptied (${was} rare characters)`);
+        return { entries };
     }
     appendLog(line) {
         try { const f = new File(`${this.core.saveDir}\\${LOG_NAME}`, 'a'); f.write(`${line}\n`); f.close(); } catch (e) { /* as the DLL: best effort */ }
@@ -313,6 +328,8 @@ class RareCollection {
             this.compareTable('collect');
             this.compareFile();
         } else if (r.changed) {
+            // the DLL adds a new rare's perk and trait to the feature pack's lists (recruit.js), then saves
+            if (r.added && this.core.modules.Recruit) this.core.modules.Recruit.register(this.table.subarray(r.index * ENTRY, (r.index + 1) * ENTRY));
             this.save();
             if (r.added) {
                 const e = r.index * ENTRY, s = o => text(cstr(this.table, e + o, 0x30));

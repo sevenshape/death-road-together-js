@@ -186,6 +186,24 @@ first redefined in JS after dr_rare_init and compared with the DLL's answers):
   385 + 421 checks, 0 mismatches. Bench (Gadget, rare rewards off there): join, the run, the world sent
   (61-128 KB/s) and drawn; A/B 0 mismatches, no errors. (A first bench said "Steam is not initialized" in
   both copies, the step-39 code too: the Steam client wasn't running; the fake Steam forwards Init to it.)
+- 41 (done): `frida/src/modules/recruit.js` defines drt-recruit-count / name / desc / rare? / queued / set /
+  clear / starting!, drt-clear-rare-rewards, drt-rare-refresh and puts them into the deferred words in
+  place of the DLL's -native ones (`' drt-x to x`, again after each VM boot). The perk / trait lists are
+  the exe's (dr_rare_init's argument, .drmod 0xab0ba0: 0x138-byte records, at most 0x200; 32 + 33 base,
+  a rare's perk / trait added after them). While the DLL is there each word also calls the DLL's function
+  (found through its -native word), compares, then leaves our answer; rare-derived records still get
+  added by the DLL (refresh, collect), without it by `Recruit.register` (the port of its per-entry
+  add). A rare's description is rebuilt from its collection entry (`recruit-text.js`: the DLL's stat,
+  flag, ability and event texts, DRTC-UVULA's, credited there; a 0x960 buffer, a new line after the
+  third stat). The next-recruit queue, dr-next-recruit.v1.data: "DRCN", 1, 2, FNV-1a, then the perk and
+  trait names (0x28 each, written like snprintf: name + NUL, the rest left), via .tmp, no .bak; loaded
+  only with rare-recruitment on and only base names. dr-clear-rare-rewards: the collection emptied
+  (`RareCollection.clearAll`), a queued rare perk / trait dropped. Test switch DRTC_TEST_RECRUIT=1 (every
+  word on every perk / trait, set / clear / starting! on the queue) or 2 (also clear-rare-rewards).
+  `node tests/recruit.test.js`: 20 checks. Scratch copy with rare-rewards and rare-recruitment on and 6
+  rares: A/B 296 checks, 0 mismatches, the same after a restart (queue reloaded), 299 / 0 with
+  clear-rare-rewards. Bench: join, the run, the world sent (32-35 KB/s) and drawn, no errors. Not tested:
+  the words with no DLL at all (that needs step 46's loader).
 
 **2026-12-04: Frida host, step 1 (`frida/`, see frida/README.md).** JavaScript now drives dr_online.dll
 instead of the feature pack's closed bridge: new exports `drt_claim_host/start/tick/key/stop/status`;
