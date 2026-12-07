@@ -224,6 +224,36 @@ first redefined in JS after dr_rare_init and compared with the DLL's answers):
   tests/rare-collection.test.js`: 58 checks. Scratch copy: 21 / 60 checks (capture: 2 collected), 0
   mismatches; after a restart 3 event words imported, 29 checks, 0 mismatches. Bench: join, the world sent
   (48-54 KB/s) and drawn, the words rewired after the host's VM reboot, no errors.
+- 43 (done): `frida/src/modules/cheat-words.js`: dr-hold-mission-time, dr-grid-begin / entry / loot / open
+  (cheats.df's: the mission-time freeze and the "CHOOSE YOUR RIDE" picker), wired like step 41 (`drt-x`
+  into the deferred words). Hold ( flag -- ): non-zero while not held keeps the time (0x9e20fc) and zeroes a
+  second global; non-zero while held puts the time back; 0 lets go. Grid: title 0x50, at most 0x400 entries
+  of 0x184 bytes (name 0x60, hover text 0x100, +0x160 id, +0x164 sprite, +0x168 gold?, +0x16c six loot
+  sprites); begin also resets the selection (-1s); open sets a flag and hands the game's 0x48ae20 the DLL's
+  grid screen (+0x13a70). Both states are also read by other DLL code (the grid screen and input, ~+0x13a70-
+  +0x153b3; the held time by the per-frame handler and other dispatch handlers), so the DLL's word still
+  runs after ours on the same arguments (it is still the one that shows the grid and keeps the time held),
+  and its state, found through its words' memory operands, is compared. Test switch DRTC_TEST_CHEAT_WORDS=1.
+  `node tests/cheat-words.test.js`: 14 checks. Scratch copy: 1029 entries (cut to 1024), 2025 loot, long
+  texts, a hold sequence on a changing time: 10236 checks, 0 mismatches. Bench: no errors.
+  **What the census's "three slots and the flag" are** (dumped at dr_rare_init's return; the struct .drmod
+  passes: {7, perks, &perk count, traits, &trait count, 0xab0ad0 the original functions, 0xab04a0 the
+  dispatch table, 0xab0b80 a slot, 0xab0b90 (1.0f, ...), 0xa60080 the feature flags, 0xab0a80}): the
+  feature flags (0x3ff before; the DLL writes bit i when `mods/features/<feature i>.df` exists, e.g. 0x12)
+  choose, for each of the 40 dispatch slots (each an exe patch -> a .drmod stub at 0xab0540 + 0x20 i ->
+  jmp [0xab04a0 + 4 i]), the DLL's handler (its table at +0x4bf70, the feature mask at +0x4c010) or the
+  original. With no feature files only slots 15 and 19 (always) and 0xab0b80 are the DLL's: what the census
+  saw. The map (stock-runtime build):
+  - rare-rewards: 0 (also cheats), 1-12, 21, 24, 25 (~4 KB together); main-menu: 13, 14 (also
+    vehicle-seats), 35, 36; cheats: 0, 20; vehicle-seats: 14, 22, 23, 31-33 (~2.4 KB); mouse-bindings: 16-18,
+    26-30, 34, 37 (mouse.js's since step 34); map-builder: 38, 39.
+  - 15 (always, +0x91b0): wraps an imported function the exe calls through [0xa42720] (the event poll),
+    running the DLL's input filter (+0x15090) on what it returns; a used event is cleared.
+  - 19 (always, +0x9940, ~25 KB): the per-frame handler (0x404010).
+  - 0xab0b80 (+0x118f0, ~950 instructions): called by `.drmod`'s own code (5 sites) with (object, mode).
+  So most of the DLL is these handlers, not its words: steps 44-45 as planned, then (owner to confirm)
+  the handlers one feature at a time (rare-rewards, cheats with the grid screen, vehicle-seats,
+  main-menu, map-builder; 15, 19 and 0xab0b80 alongside whichever they serve), before step 46 (no DLL).
 
 **2026-12-04: Frida host, step 1 (`frida/`, see frida/README.md).** JavaScript now drives dr_online.dll
 instead of the feature pack's closed bridge: new exports `drt_claim_host/start/tick/key/stop/status`;
