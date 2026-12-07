@@ -1,11 +1,11 @@
 'use strict';
-// The main-menu feature's handlers (frida/src/modules/main-menu.js) on a fake memory under plain Node:
+// The main-menu feature's handlers (src/modules/main-menu.js) on a fake memory under plain Node:
 // `node tests/main-menu.test.js`. Whether they match the DLL is checked in the game (the A/B check;
 // DRTC_TEST_MAIN_MENU=2); these cover the rules, the one text size's file (text-size.js's textLevel), and the paths that check didn't reach (a seat screen,
 // no room at all, another player's select).
 const assert = require('assert');
-const { MenuLogic, scrollPlan, A } = require('../frida/src/modules/main-menu');
-const { textLevel } = require('../frida/src/modules/text-size');
+const { MenuLogic, scrollPlan, A } = require('../src/modules/main-menu');
+const { textLevel } = require('../src/modules/text-size');
 
 let checks = 0;
 const check = (ok, what) => { checks++; assert.ok(ok, what); };

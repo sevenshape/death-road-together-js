@@ -10,12 +10,30 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
-      - name: Bundle the JS host
-        run: node frida/tools/bundle.js && node --check frida/dist/index.js
-      - name: Protocol tests
-        run: node tests/protocol.test.js
+          node-version: 24
+          cache: npm
+      # --ignore-scripts skips the postinstall (an unpinned pipx install of frida-tools); it is pinned below
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+      # dist/main.js is built by frida-tools' frida-compile (as in dr2c-mod-loader), the version tested locally
+      - name: Install frida-tools
+        env:
+          FRIDA_TOOLS_VERSION: 14.10.2
+          FRIDA_VERSION: 17.11.0
+        run: |
+          pipx install "frida-tools==${FRIDA_TOOLS_VERSION}"
+          pipx inject --force frida-tools "frida==${FRIDA_VERSION}"
+          actual=$(frida-compile --version)
+          echo "frida-compile ${actual} at $(command -v frida-compile)"
+          if [ "${actual}" != "${FRIDA_VERSION}" ]; then
+            echo "::error::Expected Frida ${FRIDA_VERSION}, got ${actual}"
+            exit 1
+          fi
+      - name: Build the JS host
+        run: npm run build
+      - name: Tests
+        run: npm test
       - uses: actions/upload-artifact@v4
         with:
           name: drt-online.js
-          path: frida/dist/index.js
+          path: dist/main.js

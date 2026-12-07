@@ -1,9 +1,11 @@
 # Frida host (JavaScript)
 
 The online mod is moving from "a patched exe calls our DLL" to "Frida runs our JavaScript inside the
-game", one piece at a time. Layout and packaging follow
-[dr2c-mod-loader](https://github.com/sevenshape/dr2c-mod-loader): a mod is a folder with `package.json`
-and `index.js`, and the loader runs `index.js` inside the game.
+game", one piece at a time. The repo's layout follows
+[dr2c-mod-loader](https://github.com/sevenshape/dr2c-mod-loader): `index.js` (the entry) and `src/` at the
+root, `package.json` with the npm scripts, the tools in `utils/`, and `npm run build` (frida-compile) makes
+`dist/main.js`. That is Frida's package format: Frida, the dev runner and the Gadget load it, but
+dr2c-mod-loader can no longer run it as a nested mod (it evaluates a mod's `index.js` as a plain script).
 
 ## Where it stands
 
@@ -54,8 +56,8 @@ release), the EXTRA menu entry.
 6. Check behaviour against the C++ it replaces: build the old function as a small reference program
    and compare on the same inputs (done for friend-code parsing).
 
-**Step 3 (done): the bench runs under Frida.** `tests/two_copies.ps1 -Frida <repo>\frida` starts every
-copy through `tools/spawn.py` (it writes the game's pid to `profile_N\game.pid` for the bench, and its
+**Step 3 (done): the bench runs under Frida.** `tests/two_copies.ps1 -Frida <repo>` starts every
+copy through `utils/spawn.py` (it writes the game's pid to `profile_N\game.pid` for the bench, and its
 console to `profile_N\spawn.log`) and prints each copy's `online-js.log`. Run it with Windows
 PowerShell (`powershell.exe -File`), not PowerShell 7 (its `Add-Type` needs .NET Framework).
 Tested 2026-12-04, two copies: lobby (host creates, guest accepts the invite and joins), then a started
@@ -64,8 +66,8 @@ host's world (same screen at t=60 s), sound arrives, the JS words are rebound af
 no crashes.
 
 ```powershell
-node frida/tools/bundle.js
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\two_copies.ps1 -Root <bench> -Players 2 -Seconds 45 -SkipTutorial -Frida "$PWD\frida"
+npm run build
+npm run bench -- -Root <bench> -Players 2 -Seconds 45 -SkipTutorial
 ```
 
 **Step 4 (done): friend codes and the invite overlay run in JS** (`src/modules/invite-code.js`, from
@@ -310,7 +312,7 @@ the host has a higher upgrade, the guest accepts and the level is merged (1 -> 5
 achievement in a run reach the guest. Not on the bench: the rare reward and the run-end ops 47-50.
 
 **Step 18 (done): the developer's QA tests run under Frida; `title_check.h` stays native.**
-`Launch Online.ps1 -SmokeTest|-TitleTest -Frida <frida dir>` now starts the test under the dev runner (the
+`Launch Online.ps1 -SmokeTest|-TitleTest -Frida <repo>` now starts the test under the dev runner (the
 runner writes the game's process id; the launcher stops both). Found on the way: the JS host started the
 core on the first frame, later than the bridge did (right after its rare collection is ready), so a QA
 script run at that point didn't find the core's words (`dr-qa-seats` not found). The host now attaches to
@@ -388,28 +390,31 @@ use of it, a separate decision.
 
 ## Build and run
 
-Needs Node (build) and the `frida` Python package (`pipx install frida-tools`, run).
+Needs Node and frida-tools (`npm install` installs it with pipx: frida-compile builds, the `frida` Python
+package runs).
 
 ```powershell
-cd frida
-node tools/bundle.js          # src/*.js -> dist/index.js (one plain script, no dependencies)
+npm install
+npm run build        # index.js + src/ -> dist/main.js (frida-compile)
+npm test             # every tests/*.test.js
+npm run dev -- <test copy>\prog.exe   # build, then start it under Frida (utils/spawn.py)
 ```
 
 Run a test copy with the mod installed (never the real install: see AGENTS.md):
 
 ```powershell
-& "<test copy>\Online Mod\Launch Online.ps1" -Installed -Windowed -Frida "<repo>\frida"
+& "<test copy>\Online Mod\Launch Online.ps1" -Installed -Windowed -Frida "<repo>"
 ```
 
-`-Frida` makes the launcher start the game through `tools/spawn.py`, which injects `dist/index.js` before
+`-Frida` makes the launcher start the game through `utils/spawn.py`, which injects `dist/main.js` before
 the game's first instruction. Logs: `online-js.log` next to `online.log`
 (`<test copy>\Online Mod\Profile\.madgarden\DR2C`), and the runner's console.
 
 Production (no Python): package with the Gadget, the 32-bit Windows build from Frida's releases (not in Git):
 
 ```powershell
-node frida/tools/bundle.js
-python tools/package.py <version> --gadget <path>\frida-gadget-<version>-windows-x86.dll
+npm run build
+npm run build:package -- <version> --gadget <path>\frida-gadget-<version>-windows-x86.dll
 ```
 
 No DLL of ours is built (step 38). The overlay has the Gadget itself as `dr_online.dll` (the name the
@@ -421,11 +426,11 @@ the game has initialized it). The feature pack's own `LoadLibrary` of `dr_online
 loaded; its `GetProcAddress("dr_online_*")` lookups come after the core started and get nothing
 (answering late lookups made it reopen the host's road panel in a loop). Without Start Game.ps1 (an older
 launcher) the bridge still loads the Gadget and the first frame starts the core. Bench: `tests/two_copies.ps1 ... -Gadget <gadget.dll>` (the
-default mode; `-Frida <repo>\frida` uses the dev runner).
+default mode; `-Frida <repo>` uses the dev runner).
 
 ## Files
 
-- `src/index.js`: entry. `src/drmod.js`: the feature pack's `.drmod` on the stock exe, put in at process start (step 47; for now from a copy of the pack's exe, DRTC_TEST_DRMOD_FROM; tested by `tests/drmod.test.js`). `src/host.js`: the hooks above. `src/native.js`: `dr_online.dll` exports.
+- `index.js`: entry (at the root, as in dr2c-mod-loader). `src/drmod.js`: the feature pack's `.drmod` on the stock exe, put in at process start (step 47; for now from a copy of the pack's exe, DRTC_TEST_DRMOD_FROM; tested by `tests/drmod.test.js`). `src/host.js`: the hooks above. `src/native.js`: `dr_online.dll` exports.
   `src/game.js`: fixed game addresses and the build check. `src/log.js`: logging.
 - `src/vm.js`: the DeathForth VM (define a native word, evaluate text, push a string).
   `src/win32.js`: environment, child processes, files.
@@ -438,8 +443,9 @@ default mode; `-Frida <repo>\frida` uses the dev runner).
   lobby's script words. `src/modules/picker.js`: the character picker and the run's setup.
   `src/modules/lobby-frame.js`: the title's lobby frame, cards and bots. `src/modules/progression.js`:
   unlocks and shared progress. `src/modules/crew.js`: the road crew roster. `src/modules/rare-library.js`: the rare library. `src/modules/rare-collection.js`: the rare collection (the feature pack's `dr_party_*` exports and its save file; tested by `tests/rare-collection.test.js`). `src/modules/recruit.js`: the recruit words (the next recruit's perk / trait, its queue file, a rare perk's description; tested by `tests/recruit.test.js`); `src/modules/recruit-text.js`: the description texts (the feature pack's). `src/modules/rare-words.js`: the apply / import-event / capture words (a rare's perk or trait on a character, its event word). `src/modules/cheat-words.js`: the cheats feature's mission-time hold and picker-grid words (tested by `tests/cheat-words.test.js`). `src/modules/qa-words.js`: the feature pack's test / QA words, its QA file runner and log lines (tested by `tests/qa-words.test.js`). `src/modules/no-dll.js`: with no dr_rare_unlocks.dll in the install, its part after each VM boot (features off, the word modules wired, the QA words; step 46). `src/modules/main-menu.js`: the main-menu feature's dispatch handlers (the alternate title menu's pointer, keyboard use and selects, and its button labels: text size, cut, scrolling; tested by `tests/main-menu.test.js`). `src/modules/rare-rewards.js`: the rare-rewards feature's dispatch handlers (a character wearing collected rares' parts, as the game's drawing, sprite and character-maker functions see it, the maker's arrows stepping through them, a rare's perk / trait in the maker's lists with its gold frame and description, the maker's picker label and the grid it opens; tested by `tests/rare-rewards.test.js`); `src/modules/picker-names.js`: the picker's name and sprite tables (the feature pack's); `src/modules/cheats.js`: the cheats feature's dispatch handlers, part 1 (a joining survivor: the rare collect and the one-use next-survivor perk / trait; the held mission time; tested by `tests/cheats.test.js`); `src/modules/grid-screen.js`: the cheats feature's picker-grid screen (its cells, scrollbar, hover panel and keys; tested by `tests/grid-screen.test.js`); `src/rare-init.js`: the one hook after `dr_rare_init` those handler modules share. `src/modules/mission-send.js`: the host's mission send. `src/modules/mission-receive.js`: the mission's packets and the seat tick. `src/modules/mission-tick.js`: the mission's per-frame work.
-- `tools/bundle.js`: bundler (works for both the dev runner and dr2c-mod-loader's nested mods).
-- `tools/spawn.py`: dev runner.
-- Production: `src/host.js` (answers the bridge's lookups), `tools/package.py --gadget`,
+- `package.json`: the npm scripts (build, test, dev, bench, build:package). `utils/spawn.py`: dev runner.
+  `utils/pack.py`: the package. `utils/test.js`: runs the tests. `jsconfig.json` / `tsconfig.json`: editor
+  types (`@types/frida-gum`). `cliff.toml`: git-cliff, for `CHANGELOG.md`.
+- Production: `src/host.js` (answers the bridge's lookups), `utils/pack.py --gadget`,
   `Online Mod/Sync Online.ps1` (copies the three files). `src/steam.js`: Steam (was `online.cpp`);
   `src/protocol.js`: the wire format (was `protocol.h`, tested by `tests/protocol.test.js`).

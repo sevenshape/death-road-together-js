@@ -1,9 +1,9 @@
 'use strict';
-// The feature pack's QA file runner, log lines and test words' values (frida/src/modules/qa-words.js,
+// The feature pack's QA file runner, log lines and test words' values (src/modules/qa-words.js,
 // step 44) under plain Node: `node tests/qa-words.test.js`. Whether they match the DLL is checked in the game
 // (the A/B check; DRTC_TEST_QA_WORDS, DRTC_RARE_QA_FILE).
 const assert = require('assert');
-const Q = require('../frida/src/modules/qa-words');
+const Q = require('../src/modules/qa-words');
 
 let checks = 0;
 const check = (ok, what) => { checks++; assert.ok(ok, what); };

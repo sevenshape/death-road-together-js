@@ -7,7 +7,7 @@ things. This file is how we stay out of each other's way. Read it before changin
 
 Online co-op mod for Death Road to Canada (Steam, 32-bit `prog.exe`). The host runs the game; guests'
 games show the host's world (mirrored memory, drawn by the game's own renderer) with their own camera and
-controls. Code: `src/online/` (C++, one DLL, `dr_online.dll`), game scripts in `Online Mod/overlay/*.df`,
+controls. Code: `index.js` and `src/` (JavaScript, run by Frida in the game), game scripts in `Online Mod/overlay/*.df`,
 installer `install.ps1`. `NEXT.md` is the running log of what's known about the game's internals and where
 work stands: read the top of it, and add to it when you learn something.
 
@@ -20,10 +20,10 @@ work stands: read the top of it, and add to it when you learn something.
    Moki works in a fork or in branches here, either is fine. Keep branches short-lived (days, not weeks).
 3. **Say what you're working on** before starting: open an issue (or a draft pull request) titled with the
    area, e.g. "Guest view: EXIT arrow". If the other person already has one open on the same files, talk
-   first. The busiest shared files are `frida/src/native.js`, `frida/src/steam.js`,
-   `frida/src/protocol.js` and `Online Mod/overlay/party.df`: keep edits there small and focused.
+   first. The busiest shared files are `src/native.js`, `src/steam.js`,
+   `src/protocol.js` and `Online Mod/overlay/party.df`: keep edits there small and focused.
 4. **Before opening a pull request:** merge the latest `main` into your branch (or rebase), build and test
-   (`node frida/tools/bundle.js`, `node tests/protocol.test.js`), and test on the bench (below). Say in the pull request what you tested and how,
+   (`npm run build`, `npm test`), and test on the bench (below). Say in the pull request what you tested and how,
    with screenshots for anything visible.
 5. **Merge your own pull request** once the check passes. If it touches shared files or the protocol, give
    the other developer a heads-up (a comment or a message) so they can look, but don't wait on them.
@@ -32,7 +32,7 @@ work stands: read the top of it, and add to it when you learn something.
 
 ## Rules that break things if forgotten
 
-- **Every release gets a new version number**, always, even for a one-line fix: `tools/package.py <x.y.z>`
+- **Every release gets a new version number**, always, even for a one-line fix: `npm run build:package -- <x.y.z>`
   sets it, and the title screen shows it tiny in the top-left corner with the protocol number
   ("v1.2.0  p22"). Before playing or testing together, check everyone's corner shows the same thing.
   Use `x.y.z` for releases (bump `z` for fixes, `y` for features, `x` for big changes) and
@@ -41,7 +41,7 @@ work stands: read the top of it, and add to it when you learn something.
 
 - **Protocol version.** If you change anything that goes over the network (a packet type, a record's size
   or meaning, the world view's records, validation in `protocol.js` or a module), bump `Version` and
-  `VersionText` in `frida/src/protocol.js` and say so in the pull request title ("protocol 22"). Two
+  `VersionText` in `src/protocol.js` and say so in the pull request title ("protocol 22"). Two
   pull requests that both bump it must be merged one after the other, renumbering the second.
   Different versions can't play together, so a protocol change always means everyone updates.
 - **The `.gitignore` is a whitelist.** New files are ignored unless a matching `!/path` line is added.
@@ -53,15 +53,16 @@ work stands: read the top of it, and add to it when you learn something.
 - **Test-only switches** are environment variables named `DRTC_TEST_*`; they do nothing unless set. Keep
   new ones that way.
 - **Code from the game's memory is untrusted on guests**: the guest clears script handler fields and
-  checks pointers before using anything the host sends (see `frida/src/modules/world-view.js`). Keep it that way.
+  checks pointers before using anything the host sends (see `src/modules/world-view.js`). Keep it that way.
 
 ## Building
 
-Node and Python; no DLL of ours is built (step 38). `node frida/tools/bundle.js` makes
-`frida/dist/index.js` (the JS host); `node tests/protocol.test.js` runs the protocol tests (CI runs both).
+Node, Python and frida-tools (`npm install` installs it with pipx); no DLL of ours is built (step 38). The
+layout follows dr2c-mod-loader: `index.js` (entry) and `src/`, tools in `utils/`. `npm run build` makes
+`dist/main.js` (the JS host, with frida-compile); `npm test` runs the unit and protocol tests (CI runs both).
 In the game the JS runs inside the Frida Gadget (`frida-gadget-<version>-windows-x86.dll` from Frida's
 releases, never in Git), installed as `dr_online.dll` with `dr_online.config` and `drt-online.js`:
-`tools/package.py <x.y.z> --gadget <the Gadget>`. Only the bench's fake Steam (`tests/fake_steam/build.sh`)
+`npm run build:package -- <x.y.z> --gadget <the Gadget>`. Only the bench's fake Steam (`tests/fake_steam/build.sh`)
 needs Zig 0.14.1 and the Steamworks SDK headers
 ([rlabrecque/SteamworksSDK@df2baab](https://github.com/rlabrecque/SteamworksSDK/tree/df2baabf574a738ef1ea90a7e89339107fc0a279/public/steam)).
 
@@ -73,15 +74,16 @@ needs Zig 0.14.1 and the Steamworks SDK headers
 -ShotEvery 3` (screenshots), `-Env "2:DRTC_TEST_GUEST_WALK=1500"` (variables per copy), and
 `-HostEval "14000:0 saveslot! cyoa{ start-the-actual-game-here }"` (starts a run). The game windows go on
 a secondary monitor if there is one. Logs: `online_test/profile_N/.madgarden/DR2C/online.log`.
-The bench copies the Gadget (`-Gadget <dll>` or `DRT_GADGET`) and `frida/dist/index.js`; `-Frida <repo>\frida`
-injects the script with the dev runner instead. After changing `Online Mod/overlay/*.df`, run `tools/package.py <version>`
+The bench copies the Gadget (`-Gadget <dll>` or `DRT_GADGET`) and `dist/main.js`; `-Frida <repo>`
+(`npm run bench -- <options>`; options with spaces such as `-HostEval` need the script itself: npm
+mangles them) injects the script with the dev runner instead. After changing `Online Mod/overlay/*.df`, run `npm run build:package -- <version>`
 and copy `target/online/stage/Online Mod/overlay` and `overlay-manifest.json` into the test copy.
 Before release, also do a real two-PC test over Steam.
 
 ## Releasing
 
-1. On an up-to-date `main` that both have tested: `node frida/tools/bundle.js`, then
-   `python tools/package.py <x.y.z> --gadget <frida-gadget-...-windows-x86.dll>` with a **new** version
+1. On an up-to-date `main` that both have tested: `npm run build`, then
+   `npm run build:package -- <x.y.z> --gadget <frida-gadget-...-windows-x86.dll>` with a **new** version
    number (never reuse one; the in-game updater compares them, and the title screen shows it).
 2. Install the zip into a test game copy: `install.ps1 -Zip target/online/Online-Mod.zip -GameDir <copy> -NoPause`.
 3. `gh release create v<x.y.z> target/online/Online-Mod.zip install.ps1 Install-Death-Road-Together.cmd`

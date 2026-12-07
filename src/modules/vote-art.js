@@ -2,7 +2,7 @@
 // The vote art, ported from src/online/vote_paint.h (the spray-paint tags) and src/online/vote_dice.h
 // (the d20 roll-off's drawing). Shapes, colours and the seeded variation must stay exactly as in C++
 // (AGENTS.md): every float operation is rounded to single precision with fround(), in the C++ order,
-// and the result is checked square by square against the C++ (frida/README.md, step 6).
+// and the result is checked square by square against the C++ (docs/js-host.md, step 6).
 //
 // This file only computes squares (centre, scale, colour); draw.js draws them in one call
 // (its CModule), so a tag of ~400 squares is one native call, not 2000. Tags are cached: each stays

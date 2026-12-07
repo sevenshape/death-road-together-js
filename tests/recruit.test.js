@@ -1,10 +1,10 @@
 'use strict';
-// The recruit words' pure parts (frida/src/modules/recruit.js, step 41) under plain Node:
+// The recruit words' pure parts (src/modules/recruit.js, step 41) under plain Node:
 // `node tests/recruit.test.js`. A rare's description, the queue file, %+.2f and the text buffer's limit.
 // Whether they match the feature pack's DLL is checked in the game (the A/B check; DRTC_TEST_RECRUIT).
 const assert = require('assert');
-const R = require('../frida/src/modules/recruit');
-const { ENTRY } = require('../frida/src/modules/rare-collection');
+const R = require('../src/modules/recruit');
+const { ENTRY } = require('../src/modules/rare-collection');
 
 let checks = 0;
 const check = (ok, what) => { checks++; assert.ok(ok, what); };

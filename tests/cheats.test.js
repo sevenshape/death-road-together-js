@@ -1,9 +1,9 @@
 'use strict';
-// The cheats feature's handlers, part 1 (frida/src/modules/cheats.js) on a fake memory under plain Node:
+// The cheats feature's handlers, part 1 (src/modules/cheats.js) on a fake memory under plain Node:
 // `node tests/cheats.test.js`. Whether they match the DLL is checked in the game (the A/B check;
 // DRTC_TEST_CHEATS=1 / 2); these cover the rules, and the cases that check didn't reach.
 const assert = require('assert');
-const { CheatLogic, A, SNAP, APPLIED_LINE, nameBytes, cstrOf } = require('../frida/src/modules/cheats');
+const { CheatLogic, A, SNAP, APPLIED_LINE, nameBytes, cstrOf } = require('../src/modules/cheats');
 
 let checks = 0;
 const check = (ok, what) => { checks++; assert.ok(ok, what); };

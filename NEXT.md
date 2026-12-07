@@ -1,5 +1,20 @@
 # Where we left off
 
+**2026-12-08: the repo's layout follows dr2c-mod-loader (owner's choice, fully).** `frida/src/index.js` ->
+`index.js`, the rest of `frida/src/` -> `src/`, `frida/tools/spawn.py` -> `utils/spawn.py`, `tools/package.py`
+-> `utils/pack.py`, `frida/README.md` -> `docs/js-host.md`; `package.json` at the root with npm scripts (build,
+test, dev, bench, build:package), jsconfig / tsconfig (`@types/frida-gum`), cliff.toml, CHANGELOG.md. The
+build is frida-compile now (`npm run build` -> `dist/main.js`; frida-tools 14.10.2 / Frida 17.11.0, pinned in
+CI as in dr2c-mod-loader), bundle.js gone: the version comes from `require('./package.json')` in index.js.
+That bundle is Frida's package format: it can't run as a dr2c-mod-loader nested mod any more (the loader
+`new Function`s a mod's index.js; checked: a syntax error), owner's choice. `npm test` runs every test (CI
+too). Older entries below name the old paths.
+Tested: 10 test files pass; bench (two copies, the pack's exe, cheats + rare-rewards, a run started) with the
+dev runner and with the Gadget (17.15.0, `drt-online.js` = `dist/main.js`): join, the run, the guest draws
+the host's world, no errors. `npm run bench` can't pass arguments with spaces (`-HostEval`): npm / cmd
+escape them (`eval 0^ saveslot^!^ ...`); call `tests\two_copies.ps1 -Frida .` directly for those. In
+PowerShell use `npm.cmd` (npm.ps1 drops the `--`).
+
 **2026-12-06: the new repo (death-road-together-js): the JS version, the C++ down to Steam.** The owner's
 goal: only Steam networking left in C++. Everything else moves to frida/, and the native copies (`*_native`,
 the claims, `DRT_NATIVE_MODULES`) are deleted, not kept as a fallback (owner's choice). What counts as

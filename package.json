@@ -1,0 +1,21 @@
+{
+  "name": "death-road-together",
+  "version": "0.1.0",
+  "description": "Death Road Together online co-op: the Frida host (JavaScript) inside Death Road to Canada.",
+  "license": "SEE LICENSE IN LICENSE",
+  "private": true,
+  "type": "commonjs",
+  "main": "index.js",
+  "scripts": {
+    "postinstall": "pipx install -v frida-tools",
+    "which": "which frida-compile && frida-compile --version && which frida && frida --version",
+    "build": "node -e \"const fs=require('fs');fs.rmSync('dist',{recursive:true,force:true});fs.mkdirSync('dist');\" && frida-compile index.js -o dist/main.js",
+    "test": "node utils/test.js",
+    "dev": "npm run build && py -I utils/spawn.py",
+    "bench": "npm run build && powershell -NoProfile -ExecutionPolicy Bypass -File tests/two_copies.ps1 -Frida .",
+    "build:package": "npm run build && py -I utils/pack.py"
+  },
+  "devDependencies": {
+    "@types/frida-gum": "^19.1.0"
+  }
+}

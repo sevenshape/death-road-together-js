@@ -1,9 +1,9 @@
 'use strict';
-// The cheats feature's grid screen (frida/src/modules/grid-screen.js) on a fake memory under plain Node:
+// The cheats feature's grid screen (src/modules/grid-screen.js) on a fake memory under plain Node:
 // `node tests/grid-screen.test.js`. Whether it matches the DLL's screen is checked in the game (the A/B check;
 // DRTC_TEST_GRID=1); these cover the rules, and the cases that check didn't reach.
 const assert = require('assert');
-const { GridLogic, A, OWN, ENTRY, G, FIELD, LAYOUT_KEYS, cvtt } = require('../frida/src/modules/grid-screen');
+const { GridLogic, A, OWN, ENTRY, G, FIELD, LAYOUT_KEYS, cvtt } = require('../src/modules/grid-screen');
 
 let checks = 0;
 const check = (ok, what) => { checks++; assert.ok(ok, what); };

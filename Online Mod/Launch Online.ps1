@@ -1,6 +1,7 @@
 param([switch]$Windowed,[switch]$Probe,[switch]$HostTest,[switch]$SmokeTest,[switch]$TitleTest,[switch]$PrepareOnly,[switch]$Vanilla,[switch]$Installed,[ValidatePattern('^[0-9]{1,20}$')][string]$ConnectLobby,[string]$Frida)
 $ErrorActionPreference='Stop'
 $root=[IO.Path]::GetFullPath($PSScriptRoot)
+if($Frida){$Frida=(Resolve-Path -LiteralPath $Frida).Path}
 . (Join-Path $root 'Sync Online.ps1')
 . (Join-Path $root 'Cloud Profile.ps1')
 $priorAudioDriver=$env:SDL_AUDIODRIVER
@@ -99,10 +100,10 @@ try {
         if($TitleTest){$env:DRTC_RARE_QA_FILE=Join-Path $root 'tests\title.df'}
         $runner=$null
         if($Frida){
-            # Development: the same test with the JS host (frida/dist/index.js) injected; the runner writes the game's id
+            # Development: the same test with the JS host (dist/main.js) injected; the runner writes the game's id
             $pidFile=Join-Path $save 'frida-test.pid';if(Test-Path -LiteralPath $pidFile){Remove-Item -LiteralPath $pidFile}
             $env:DRT_SPAWN_PIDFILE=$pidFile
-            $runner=Start-Process -FilePath 'py' -ArgumentList @('-I',('"'+(Join-Path $Frida 'tools\spawn.py')+'"'),('"'+$exe+'"'),('"'+(Join-Path $Frida 'dist\index.js')+'"')) -WorkingDirectory $game -WindowStyle Hidden -PassThru
+            $runner=Start-Process -FilePath 'py' -ArgumentList @('-I',('"'+(Join-Path $Frida 'utils\spawn.py')+'"'),('"'+$exe+'"'),('"'+(Join-Path $Frida 'dist\main.js')+'"')) -WorkingDirectory $game -WindowStyle Hidden -PassThru
             for($i=0;$i -lt 150 -and -not (Test-Path -LiteralPath $pidFile);$i++){Start-Sleep -Milliseconds 200}
             Remove-Item Env:\DRT_SPAWN_PIDFILE -ErrorAction SilentlyContinue
             if(-not (Test-Path -LiteralPath $pidFile)){Stop-Process -Id $runner.Id -ErrorAction SilentlyContinue;throw 'The game did not start under Frida.'}
@@ -130,9 +131,9 @@ try {
         # (not Start-Process -Wait: on Windows PowerShell 5.1 that also waits for every process the game starts,
         # including the updater, which then can't get this launcher's lock: the update never finished)
         if($Frida){
-            # Development: start the game under Frida with the JS host (frida/dist/index.js) injected.
-            $spawn=Join-Path $Frida 'tools\spawn.py'
-            $proc=Start-Process -FilePath 'py' -ArgumentList @('-I',('"'+$spawn+'"'),('"'+$exe+'"'),('"'+(Join-Path $Frida 'dist\index.js')+'"')) -WorkingDirectory $game -NoNewWindow -PassThru
+            # Development: start the game under Frida with the JS host (dist/main.js) injected.
+            $spawn=Join-Path $Frida 'utils\spawn.py'
+            $proc=Start-Process -FilePath 'py' -ArgumentList @('-I',('"'+$spawn+'"'),('"'+$exe+'"'),('"'+(Join-Path $Frida 'dist\main.js')+'"')) -WorkingDirectory $game -NoNewWindow -PassThru
             $null=$proc.Handle # (keeps the exit code: without an open handle ExitCode is empty after exit)
         }else{
             $proc=Start-OnlineGame $exe 'normal'

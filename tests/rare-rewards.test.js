@@ -1,11 +1,11 @@
 'use strict';
-// The rare-rewards feature's handlers (frida/src/modules/rare-rewards.js) on a fake memory under plain
+// The rare-rewards feature's handlers (src/modules/rare-rewards.js) on a fake memory under plain
 // Node: `node tests/rare-rewards.test.js`. Whether they match the DLL is checked in the game (the A/B check;
 // DRTC_TEST_RARE_REWARDS=2); these cover the rules, the DLL's part table and the paths that check didn't reach
 // (slot 8, the cosmetics QA flag, the collection shrinking under slot 5, the arrows' edges, the frame's sizes).
 const assert = require('assert');
-const { RewardLogic, partBits, A } = require('../frida/src/modules/rare-rewards');
-const RC = require('../frida/src/modules/rare-collection');
+const { RewardLogic, partBits, A } = require('../src/modules/rare-rewards');
+const RC = require('../src/modules/rare-collection');
 
 let checks = 0;
 const check = (ok, what) => { checks++; assert.ok(ok, what); };
@@ -335,8 +335,8 @@ function widget(t, { field, plain = 0, cb = 0, x = 0, cx = 0, idx = 0 } = {}) {
 
 // slot 4: the maker's picker label (its names, its label drawn, the grid opened)
 {
-    const PN = require('../frida/src/modules/picker-names');
-    const GS = require('../frida/src/modules/grid-screen');
+    const PN = require('../src/modules/picker-names');
+    const GS = require('../src/modules/grid-screen');
     const latin = b => Array.from(b, c => String.fromCharCode(c)).join('');
     const up = x => x.toUpperCase();
     const B4 = 0x6ca300 + 3 * 0x150; // a picker label, an arrow before it

@@ -1,9 +1,9 @@
 'use strict';
-// The wire format, the session handshake, the rate limit, Steam IDs and the allowlist (frida/src/protocol.js),
+// The wire format, the session handshake, the rate limit, Steam IDs and the allowlist (src/protocol.js),
 // under plain Node: `node tests/protocol.test.js`. Ported from tests/protocol_test.cpp (step 38: no C++ left);
 // the C++ test's character / seat / mission / vote / catalog checks went with the C++ copies they tested.
 const assert = require('assert');
-const P = require('../frida/src/protocol');
+const P = require('../src/protocol');
 
 let checks = 0;
 const check = (ok, what) => { checks++; assert.ok(ok, what); };
@@ -109,7 +109,7 @@ for (let t = 0; t < 10000; t++) {
 const fs = require('fs'), path = require('path');
 const walk = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]);
 let copies = 0;
-for (const file of walk(path.join(__dirname, '..', 'frida', 'src')).filter(f => f.endsWith('.js'))) {
+for (const file of walk(path.join(__dirname, '..', 'src')).filter(f => f.endsWith('.js'))) {
     for (const m of fs.readFileSync(file, 'utf8').matchAll(/const Type = \{([^}]*)\}/g)) {
         copies++;
         for (const [, name, value] of m[1].matchAll(/(\w+):\s*(\d+)/g))

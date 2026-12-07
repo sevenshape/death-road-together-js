@@ -1,9 +1,9 @@
-"""Dev runner: start the game under Frida with dist/index.js injected before its first instruction runs.
+"""Dev runner: start the game under Frida with dist/main.js (`npm run build`) injected before its first instruction runs.
 
-    py -I frida/tools/spawn.py <game exe> [script]   (script defaults to frida/dist/index.js)
+    py -I utils/spawn.py <game exe> [script]   (script defaults to dist/main.js)
 
 Needs the frida Python package (pip/pipx frida-tools). The game inherits this process's environment
-and working directory, so "Online Mod/Launch Online.ps1 -Frida <frida folder>" uses it in place of
+and working directory, so "Online Mod/Launch Online.ps1 -Frida <repo>" uses it in place of
 Start-Process, and tests/two_copies.ps1 -Frida runs one per copy. Prints the script's console, waits for
 the game and exits with its exit code.
   DRT_SPAWN_PIDFILE=<path>: write the game's process id there once it runs (the bench finds its window).
@@ -35,7 +35,7 @@ def main():
         sys.exit(__doc__)
     exe = os.path.abspath(sys.argv[1])
     here = os.path.dirname(os.path.abspath(__file__))
-    script_path = sys.argv[2] if len(sys.argv) > 2 else os.path.join(here, '..', 'dist', 'index.js')
+    script_path = sys.argv[2] if len(sys.argv) > 2 else os.path.join(here, '..', 'dist', 'main.js')
     source = open(script_path, encoding='utf-8').read()
 
     device = frida.get_local_device()

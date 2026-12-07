@@ -1,12 +1,14 @@
 'use strict';
 // Death Road Together, Frida host. Runs inside the game process, either
-//  - injected by the dev runner (tools/spawn.py) at process start,
+//  - injected by the dev runner (utils/spawn.py, `npm run dev`) at process start, or
 //  - in production, inside the Frida Gadget installed as dr_online.dll (dr_online.config runs drt-online.js),
-//    which Online Mod\Start Game.ps1 loads into the game before its first instruction (step 39), or
-//  - as a nested mod of dr2c-mod-loader (mods/death-road-together/index.js; the loader passes `mod`).
+//    which Online Mod\Start Game.ps1 loads into the game before its first instruction (step 39).
+// Built with frida-compile (`npm run build`: dist/main.js). That bundle is Frida's own package format, so
+// dr2c-mod-loader can no longer run it as a nested mod (it evaluates a mod's index.js as a plain script).
 
-const log = require('./log');
-const host = require('./host');
+globalThis.drtVersion = require('./package.json').version;
+const log = require('./src/log');
+const host = require('./src/host');
 
 // Start Game.ps1 holds the game until this says the host is in (the event Local\drt-js-ready-<pid>)
 function signalReady() {
@@ -22,7 +24,7 @@ function signalReady() {
 
 // the feature pack's .drmod on the stock exe (step 47): before anything is hooked, before the game runs
 try {
-    require('./drmod').install(name => require('./win32').getEnv(name));
+    require('./src/drmod').install(name => require('./src/win32').getEnv(name));
 } catch (e) {
     log.error('.drmod not put in: the game runs as its exe is', e);
 }

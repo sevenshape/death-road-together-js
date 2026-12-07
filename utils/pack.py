@@ -1,9 +1,9 @@
 """Packages the mod: target/online/Online-Mod.zip (an "Online Mod" folder whose overlay has the JS host, the
 manifest's hashes and version updated). Prints the version and the zip's SHA-256.
-Usage: python package.py <version, e.g. 0.4.29+drt.2> --gadget <frida-gadget-...-windows-x86.dll> [output zip]
+Usage: npm run build:package -- <version, e.g. 0.4.29+drt.2> --gadget <frida-gadget-...-windows-x86.dll> [output zip]
 The JS host (step 38: no DLL of ours): the Frida Gadget goes in as overlay/dr_online.dll (the feature pack's
 bridge loads that file), dr_online.config (the Gadget's config: run drt-online.js with V8) and
-frida/dist/index.js as drt-online.js (run `node frida/tools/bundle.js` first). The Gadget is never in Git: pass
+dist/main.js as drt-online.js (run `npm run build` first). The Gadget is never in Git: pass
 the 32-bit Windows build from Frida's releases."""
 import hashlib
 import json
@@ -32,9 +32,9 @@ data = open(gadget, 'rb').read()
 pe = struct.unpack_from('<I', data, 0x3c)[0]
 if data[:2] != b'MZ' or data[pe:pe + 4] != b'PE\0\0' or struct.unpack_from('<H', data, pe + 4)[0] != 0x14c:
     sys.exit(f'{gadget}: not a 32-bit Windows DLL (the game is 32-bit: use frida-gadget-<version>-windows-x86.dll)')
-script = os.path.join(repo, 'frida', 'dist', 'index.js')
+script = os.path.join(repo, 'dist', 'main.js')
 if not os.path.exists(script):
-    sys.exit('frida/dist/index.js is missing: run `node frida/tools/bundle.js` first')
+    sys.exit('dist/main.js is missing: run `npm run build` first')
 
 src = os.path.join(repo, 'Online Mod')
 stage = os.path.join(repo, 'target', 'online', 'stage')

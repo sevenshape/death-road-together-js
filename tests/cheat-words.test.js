@@ -1,9 +1,9 @@
 'use strict';
-// The cheats feature's words' pure parts (frida/src/modules/cheat-words.js, step 43) under plain Node:
+// The cheats feature's words' pure parts (src/modules/cheat-words.js, step 43) under plain Node:
 // `node tests/cheat-words.test.js`. Holding the mission time, and the picker grid as the DLL keeps it.
 // Whether they match the feature pack's DLL is checked in the game (the A/B check; DRTC_TEST_CHEAT_WORDS).
 const assert = require('assert');
-const W = require('../frida/src/modules/cheat-words');
+const W = require('../src/modules/cheat-words');
 
 let checks = 0;
 const check = (ok, what) => { checks++; assert.ok(ok, what); };

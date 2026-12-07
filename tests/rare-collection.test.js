@@ -1,10 +1,10 @@
 'use strict';
-// The rare collection's pure parts (frida/src/modules/rare-collection.js, step 40) under plain Node:
+// The rare collection's pure parts (src/modules/rare-collection.js, step 40) under plain Node:
 // `node tests/rare-collection.test.js`. The file format, the event word path, a new entry, collect,
 // restore and appearance on hand-made cases. Whether they match the feature pack's DLL is checked in the game
 // (the A/B check; DRTC_TEST_RARE_COLLECT on a bench profile).
 const assert = require('assert');
-const R = require('../frida/src/modules/rare-collection');
+const R = require('../src/modules/rare-collection');
 
 let checks = 0;
 const check = (ok, what) => { checks++; assert.ok(ok, what); };

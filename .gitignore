@@ -17,9 +17,20 @@ game_b/
 !/LICENSE
 !/install.ps1
 !/Install-Death-Road-Together.cmd
+!/index.js
+!/package.json
+!/package-lock.json
+!/jsconfig.json
+!/tsconfig.json
+!/cliff.toml
+!/CHANGELOG.md
 !/src/
 !/src/**/
 !/src/**/*.c
+!/src/**/*.js
+!/utils/
+!/utils/*.js
+!/utils/*.py
 !/tests/
 !/tests/protocol.test.js
 !/tests/rare-collection.test.js
@@ -36,21 +47,11 @@ game_b/
 !/tests/fake_steam/*.cpp
 !/tests/fake_steam/*.py
 !/tests/fake_steam/build.sh
-!/tools/
-!/tools/*.py
-!/frida/
-!/frida/README.md
-!/frida/package.json
-!/frida/src/
-!/frida/src/**/
-!/frida/src/**/*.js
-!/frida/tools/
-!/frida/tools/*.js
-!/frida/tools/*.py
 !/NEXT.md
 !/docs/
 !/docs/**/
 !/docs/**/*.txt
+!/docs/**/*.md
 !/docs/**/*.png
 !/Online Mod/
 !/Online Mod/Cloud Profile.ps1

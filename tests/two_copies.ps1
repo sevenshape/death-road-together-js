@@ -4,9 +4,9 @@
 # Features: the feature pack's features switched on in the game copy, "cheats,rare-rewards" (mods/features/<name>.df,
 #   written after the prepare step, which puts the game copy back as it was on the next run).
 # Gadget: a frida-gadget-...-windows-x86.dll (default: $env:DRT_GADGET): the production loading (no runner): it
-#   goes in as dr_online.dll (the bridge loads it) with dr_online.config and frida/dist/index.js as drt-online.js
-# Frida: the frida/ folder of this repo: every copy starts under Frida with frida/dist/index.js (the JS host)
-# through frida/tools/spawn.py (needs the frida Python package; run `node frida/tools/bundle.js` first).
+#   goes in as dr_online.dll (the bridge loads it) with dr_online.config and dist/main.js as drt-online.js
+# Frida: this repo's folder (`npm run bench` passes it): every copy starts under Frida with dist/main.js (the JS host)
+# through utils/spawn.py (needs the frida Python package; run `npm run build` first).
 # Env: extra variables per copy, "n:NAME=value;n:NAME=value".
 # Autoplay: the host votes for the first choice and closes road panels by itself (DRTC_TEST_AUTOPLAY).
 # HostEval / GuestEval: DRTC_TEST_EVAL for copy 1 / the others: "ms:script words|ms:script words".
@@ -17,8 +17,9 @@
 # (tests/fake_steam), with fresh, empty save folders. Copy 1 hosts (DRTC_TEST_HOST): it creates a lobby
 # and invites the others, who accept. Never touches the Steam install or the owner's saves.
 #   Root: a folder with ModdedGame (a clean game copy) and "Online Mod" (the mod), like online_test.
-#   Uses frida/dist/index.js and target/fake_steam/steam_api.dll (tests/fake_steam/build.sh) from this repo.
+#   Uses dist/main.js and target/fake_steam/steam_api.dll (tests/fake_steam/build.sh) from this repo.
 $ErrorActionPreference = 'Stop'
+if ($Frida) { $Frida = (Resolve-Path -LiteralPath $Frida).Path }   # the runner starts in the game's folder
 $repo = Split-Path -Parent $PSScriptRoot
 $mod = Join-Path $Root 'Online Mod'
 $state = & (Join-Path $mod 'Launch Online.ps1') -PrepareOnly | ConvertFrom-Json
@@ -29,9 +30,9 @@ $game = $state.Game
 foreach ($f in 'dr_online.dll', 'dr_online.config', 'drt-gadget.dll', 'drt-gadget.config', 'drt-online.js') { Remove-Item (Join-Path $game $f) -ErrorAction SilentlyContinue }
 if (-not $Frida) {
     if (-not $Gadget) { $Gadget = $env:DRT_GADGET }
-    if (-not $Gadget -or -not (Test-Path $Gadget)) { throw 'Pass -Gadget <frida-gadget-...-windows-x86.dll> (or set DRT_GADGET), or -Frida <repo>\frida for the dev runner' }
+    if (-not $Gadget -or -not (Test-Path $Gadget)) { throw 'Pass -Gadget <frida-gadget-...-windows-x86.dll> (or set DRT_GADGET), or -Frida <repo> for the dev runner' }
     Copy-Item $Gadget (Join-Path $game 'dr_online.dll')
-    Copy-Item (Join-Path $repo 'frida\dist\index.js') (Join-Path $game 'drt-online.js')
+    Copy-Item (Join-Path $repo 'dist\main.js') (Join-Path $game 'drt-online.js')
     [IO.File]::WriteAllText((Join-Path $game 'dr_online.config'), '{"interaction":{"type":"script","path":"drt-online.js","on_change":"ignore"},"runtime":"v8"}', [Text.Encoding]::ASCII)
 }
 $realApi = Join-Path $game 'steam_api_real.dll'
@@ -75,7 +76,7 @@ for ($n = 1; $n -le $Players; $n++) {
         $ev['DRT_SPAWN_PIDFILE'] = $pidFile
         $ev['DRT_SPAWN_LOG'] = Join-Path $prof 'spawn.log'
         $psi.FileName = (& py -c 'import sys; print(sys.executable)').Trim()   # (py.exe mangles quoted arguments)
-        $psi.Arguments = '-I "{0}" "{1}" "{2}"' -f (Join-Path $Frida 'tools\spawn.py'), (Join-Path $game 'prog.exe'), (Join-Path $Frida 'dist\index.js')
+        $psi.Arguments = '-I "{0}" "{1}" "{2}"' -f (Join-Path $Frida 'utils\spawn.py'), (Join-Path $game 'prog.exe'), (Join-Path $Frida 'dist\main.js')
         $psi.CreateNoWindow = $true
         $runners += [System.Diagnostics.Process]::Start($psi)
         for ($w = 0; $w -lt 100 -and -not (Test-Path $pidFile); $w++) { Start-Sleep -Milliseconds 200 }

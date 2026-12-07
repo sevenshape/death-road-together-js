@@ -1,9 +1,9 @@
 'use strict';
-// The feature pack's .drmod put in by JS on the stock exe (frida/src/drmod.js, step 47): reading the pack's
+// The feature pack's .drmod put in by JS on the stock exe (src/drmod.js, step 47): reading the pack's
 // exe and what differs, under plain Node: `node tests/drmod.test.js`. Putting it in is checked in the game
 // (DRTC_TEST_DRMOD_FROM, A/B against the pack's exe).
 const assert = require('assert');
-const D = require('../frida/src/drmod');
+const D = require('../src/drmod');
 
 let checks = 0;
 const check = (ok, what) => { checks++; assert.ok(ok, what); };

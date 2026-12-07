@@ -85,7 +85,7 @@ extern int drt_ready_guests(void);
 #define CHAR_B 211
 enum {T_THING=1,T_CHAR=2,T_HEADER=3,T_TILE=4,T_START=5,T_CYCLE=6,T_PART=7,T_TEXT=8,T_KILL=9,T_FADE=10};
 
-/* what JS fills (frida/src/modules/world-view.js ENV) */
+/* what JS fills (src/modules/world-view.js ENV) */
 typedef struct {
     u8 *hosting; u8 *light; i32 *text_level;
     u8 *residents; i32 resident_bytes, look_offset; u8 *appearance; u8 *seats; i32 seat_bytes, character_offset;
