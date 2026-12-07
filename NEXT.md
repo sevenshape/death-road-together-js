@@ -204,6 +204,26 @@ first redefined in JS after dr_rare_init and compared with the DLL's answers):
   rares: A/B 296 checks, 0 mismatches, the same after a restart (queue reloaded), 299 / 0 with
   clear-rare-rewards. Bench: join, the run, the world sent (32-35 KB/s) and drawn, no errors. Not tested:
   the words with no DLL at all (that needs step 46's loader).
+- 42 (done): `frida/src/modules/rare-words.js`: dr-rare-apply-perk / apply-trait, dr-rare-import-event,
+  dr-rare-capture. These are plain words (not deferred): after each DLL boot their entries' function pointers
+  are pointed at JS callbacks (the DLL's own kept for the A/B). Apply (what the feature pack's records +0x134
+  run): the entry whose perk (trait) name is the character's (+0x44 / +0x6c, strcmp) gives a trait
+  +0x1c9..0x1ce; a perk +0x1cf..0x1f7, flags +0x1f8..0x207 OR-ed (+0x1fc also | 0x80000000), +0xd0..0xd3,
+  +0x27c..0x287, +0x2a8..0x2db, health byte +0x1d5 into +0x140; then the entry's event word into +0x2dc
+  if it has one (`RC.applyIndex / applyRare`). Import: ( xt i -- ) into the collection's side table; the DLL's
+  boot runs "<path> <i> dr-rare-import-event" for each entry with a path, redone here after it (so the
+  entries read from the file now get their event words from JS; restore no longer falls back on the DLL's).
+  Capture: the character from 0x490b00 is collected only if kind 2 and alive (as is: not set to 1, unlike
+  dr_party_collect), else as collect. A/B: the apply words also run the DLL's function on a copy, handed
+  over by 0x490b00 replaced with a small CModule (replaceFast, once: the game's own unless a character is
+  being handed over; Interceptor.replace from inside the frame hook didn't take effect in time); import
+  reads its arguments in place (the xt through 0x424c90, as popPointer does) and lets the DLL pop them;
+  capture passes the character on to the DLL's word, then the tables and the file are compared. Test switch
+  DRTC_TEST_RARE_WORDS=1 (both apply words for every rare and one matching none) or 2 (also 5 captures:
+  living alive 1 / 2 with the game's event words, not a recruit, dead, a repeat). `node
+  tests/rare-collection.test.js`: 58 checks. Scratch copy: 21 / 60 checks (capture: 2 collected), 0
+  mismatches; after a restart 3 event words imported, 29 checks, 0 mismatches. Bench: join, the world sent
+  (48-54 KB/s) and drawn, the words rewired after the host's VM reboot, no errors.
 
 **2026-12-04: Frida host, step 1 (`frida/`, see frida/README.md).** JavaScript now drives dr_online.dll
 instead of the feature pack's closed bridge: new exports `drt_claim_host/start/tick/key/stop/status`;

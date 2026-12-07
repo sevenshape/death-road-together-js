@@ -115,4 +115,35 @@ c = new Uint8Array(IMAGE); put16(c, 0xc4, 0x4000);
 R.resolveAppearance(c, s.table, s.count, 4);
 check(u16(c, 0xd4) === 35 && u16(c, 0xd0) === 0, 'mode != 0: the look split into special and body');
 
+// ---- dr-rare-capture: only a living recruit, kept as it is (step 42) ----
+s = state();
+c = image('Dead', 9); c[0xf] = 2; put32(c, 0x14, 0);
+check(!R.collectInto(s, c, null, null, true, false).changed && s.count === 0, 'capture: not alive');
+c = image('Other', 9); c[0xf] = 1; put32(c, 0x14, 1);
+check(!R.collectInto(s, c, null, null, true, false).changed, 'capture: not a recruit');
+c = image('Alive', 9); c[0xf] = 2; put32(c, 0x14, 5);
+check(R.collectInto(s, c, null, null, true, false).added && s.table[0x14] === 5, 'capture: alive kept as it was');
+
+// ---- dr-rare-apply-perk / -trait (step 42) ----
+s = state();
+const rare = image('Wrestler', 12, 'Grappler', 'Showboat');
+for (let o = 0x1c9; o < 0x1f8; o++) rare[o] = o & 0xff;
+put32(rare, 0x1f8, 0x10); put32(rare, 0x1fc, 0x20); put32(rare, 0x200, 0x40); put32(rare, 0x204, 0x80);
+put16(rare, 0xd0, 1); for (let o = 0x27c; o < 0x288; o++) rare[o] = 0x77; for (let o = 0x2a8; o < 0x2dc; o++) rare[o] = 0x55;
+R.collectInto(s, image('Someone', 3, 'Other', 'Other'), null, null, true);
+R.collectInto(s, rare, { id: 1 }, ['wrestler-event'], true);
+c = image('Recruit', 0, 'Grappler', 'Showboat');
+put32(c, 0x1f8, 1); put32(c, 0x1fc, 2); put32(c, 0x140, 99); put32(c, 0x2dc, 0x1234);
+check(R.applyIndex(s.table, s.count, 0, c) === 1 && R.applyIndex(s.table, s.count, 1, c) === 1, 'found by its perk / trait');
+check(R.applyIndex(s.table, s.count, 0, image('X', 0, 'None')) === -1, 'none');
+const p = c.slice();
+R.applyRare(p, s.table.subarray(ENTRY, 2 * ENTRY), 0, 0xabcd);
+check(p[0x1c9] === c[0x1c9] && p[0x1ce] === c[0x1ce] && p[0x1cf] === 0xcf && p[0x1f7] === 0xf7, 'perk: stats 6.. onwards, not the personality');
+check(u16(p, 0xd2) === 12 && u16(p, 0xd0) === 1 && p[0x27c] === 0x77 && p[0x287] === 0x77 && p[0x288] === c[0x288] && p[0x2a8] === 0x55 && p[0x2db] === 0x55, 'perk: special, body, gear');
+check(p[0x1f8] === 0x11 && (p[0x1fc] | (p[0x1ff] << 24)) >>> 0 === (0x22 | 0x80000000) >>> 0 && p[0x200] === 0x40, 'perk: flags OR-ed, marked');
+check(p[0x140] === 0xd5 && p[0x141] === 0 && (p[0x2dc] | (p[0x2dd] << 8)) === 0xabcd, 'perk: health, its event word');
+const t = c.slice();
+R.applyRare(t, s.table.subarray(ENTRY, 2 * ENTRY), 1, 0);
+check(t[0x1c9] === 0xc9 && t[0x1ce] === 0xce && t[0x1cf] === c[0x1cf] && u16(t, 0xd2) === 0 && t[0x2dc] === 0x34, 'trait: the six personality stats; no event word: left');
+
 console.log(`rare collection: ${checks} checks passed`);

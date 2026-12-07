@@ -12,9 +12,8 @@
 //   +0x2e0 the name ("%.40s", 0x30 bytes), +0x310 the perk (0x28; "<name> Training" when it had none),
 //   +0x338 the trait (0x28; "<name> Nature"), +0x360 the script path of its event word (0x200), e.g.
 //   "events{ ' wrestler-event }" (vocabularies from the outermost, without forth / root).
-// Not in the file: each entry's event word pointer (a side table, filled when recruited this session; for the
-// entries read from the file the DLL's dr-rare-import-event fills it at startup: step 42 brings that here,
-// until then those come from the DLL's dr_party_restore_rare).
+// Not in the file: each entry's event word pointer (a side table, filled when recruited this session, and for
+// the entries read from the file by dr-rare-import-event at each VM boot: rare-words.js, step 42).
 //
 // While the DLL is there (steps 40-45) it still runs: its own words read its own table. So collect is also
 // passed to it, the DLL writes the file, and every answer here is compared with the DLL's (an A/B check,
@@ -161,8 +160,9 @@ function makeEntry(c, path) {
 // dr_party_collect on bytes: the collection after recruiting c ({table, count, side, changed, added})
 // eventNames: the character's event word's names (innermost first), or null when it has none; event: its
 // pointer (kept in side); on: the rare-rewards feature
-function collectInto(state, c, event, eventNames, on) {
-    c[C.kind] = 2; put32(c, C.alive, 1);
+// normalize: dr_party_collect makes c a living recruit first (dr-rare-capture doesn't: rare-words.js)
+function collectInto(state, c, event, eventNames, on, normalize = true) {
+    if (normalize) { c[C.kind] = 2; put32(c, C.alive, 1); } else if (c[C.kind] !== 2 || !s32(c, C.alive)) return { changed: false };
     if (!on) return { changed: false };
     const special = u16(c, C.special);
     if (!special || s32(c, C.state) < 0) return { changed: false };
@@ -191,6 +191,29 @@ function restoreIndex(t, count, large, special, name) {
         if (text(cstr(t, e + E.name, 0x30)) === name) return i;
     }
     return -1;
+}
+
+// dr-rare-apply-perk / -trait (step 42, rare-words.js): the entry whose perk (kind 0) or trait (1) is the
+// character's; -1 when none (C strings compared to their NUL, as strcmp)
+function applyIndex(t, count, kind, c) {
+    const want = text(cstr(c, kind ? C.trait : C.perk, 0x28));
+    for (let i = 0; i < count; i++) if (text(cstr(t, i * ENTRY + (kind ? E.trait : E.perk), 0x28)) === want) return i;
+    return -1;
+}
+// what it gives the character c (IMAGE bytes) from entry e: a trait the six personality stats; a perk the
+// rest of the rare's make-up (combat stats and health, captured status, bonuses, speed, its flags OR-ed in and
+// marked 0x80000000 at +0x1fc, body and special, gear and weapons, +0x27c..); then the entry's event word
+// (event: its address, 0 for none)
+function applyRare(c, e, kind, event) {
+    const copy = (from, to) => { for (let o = from; o < to; o++) c[o] = e[o]; };
+    if (kind) copy(0x1c9, 0x1cf);
+    else {
+        copy(0x1cf, 0x1f8);
+        for (const o of [0x1f8, 0x1fc, 0x200, 0x204]) put32(c, o, (s32(c, o) | s32(e, o) | (o === 0x1fc ? 0x80000000 : 0)) >>> 0);
+        copy(0xd0, 0xd4); copy(0x27c, 0x288); copy(0x2a8, 0x2dc);
+        put32(c, 0x140, e[0x1d5]);
+    }
+    if (event) put32(c, E.event, event);
 }
 
 class RareCollection {
@@ -315,17 +338,22 @@ class RareCollection {
         return names;
     }
     collect(image) {
+        const dll = this.findDll();
+        this.gather(image, true, dll && dll.collect ? () => dll.collect(image) : null, 'collect');
+    }
+    // dr-rare-capture (rare-words.js): only a living recruit; viaDll runs the DLL's own word (null without it)
+    capture(image, viaDll) { this.gather(image, false, viaDll, 'capture'); }
+    gather(image, normalize, viaDll, what) {
         this.ensureLoaded();
         const c = new Uint8Array(image.readByteArray(IMAGE));
         const event = image.add(C.event).readPointer();
         const names = event.isNull() ? null : this.eventNames(event);
-        const r = collectInto(this, c, event.isNull() ? null : event, names || [], this.on);
-        image.add(C.kind).writeU8(2); image.add(C.alive).writeS32(1);
+        const r = collectInto(this, c, event.isNull() ? null : event, names || [], this.on, normalize);
+        if (normalize) { image.add(C.kind).writeU8(2); image.add(C.alive).writeS32(1); }
         if (r.changed) this.syncNative(r.index);
-        const dll = this.findDll();
-        if (dll && dll.collect) {
-            dll.collect(image);
-            this.compareTable('collect');
+        if (viaDll) {
+            viaDll();
+            this.compareTable(what);
             this.compareFile();
         } else if (r.changed) {
             // the DLL adds a new rare's perk and trait to the feature pack's lists (recruit.js), then saves
@@ -362,8 +390,7 @@ class RareCollection {
             theirs = this.scratch2.add(C.event).readPointer();
         }
         if (i < 0) { if (theirs) this.compareValue('restore', 0, theirsOk); return 0; }
-        // the entries read from the file get their event word from the DLL's import until step 42
-        let event = this.side[i] || (theirs && !theirs.isNull() ? theirs : null);
+        const event = this.side[i];
         dest.add(C.event).writePointer(event || NULL);
         const ok = event ? 1 : 0;
         if (theirs) { this.compareValue('restore', ok, theirsOk ? 1 : 0); this.compareValue('restore event', (event || NULL).toString(), theirs.toString()); }
@@ -434,4 +461,4 @@ class RareCollection {
     }
 }
 
-module.exports = { RareCollection, parseCollection, serializeCollection, fnv1a, wordPath, fits, resolveAppearance, collectInto, restoreIndex, makeEntry, ENTRY, MAX, IMAGE };
+module.exports = { RareCollection, parseCollection, serializeCollection, fnv1a, wordPath, fits, resolveAppearance, collectInto, restoreIndex, makeEntry, applyIndex, applyRare, cstr, text, ENTRY, MAX, IMAGE, E, C };
