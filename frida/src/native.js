@@ -234,6 +234,8 @@ class OnlineCore {
             // VM before posting its first game event
             if (!this.started) { if (this.onFirstBoot) this.onFirstBoot(); }
             else if (vm.find('dr-party-action')) this.bindVm();
+            // then, with no dr_rare_unlocks.dll, its part (no-dll.js): where .drmod would call dr_rare_init
+            if (this.afterBoot) this.afterBoot();
             return result;
         }, 'int', ['pointer'], 0);
     }

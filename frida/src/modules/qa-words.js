@@ -148,6 +148,17 @@ class QaWords {
     }
     // step 46: in place of dr_rare_init's QA part, without the DLL
     runQaFile() { const s = this.qaScript(); if (s) vm().evaluate(s); }
+    // step 46, no DLL (no-dll.js, after each VM boot): the words it would define (the QA file's only with
+    // DRTC_RARE_QA_FILE), then on the first boot the QA file. The QA flows that act on their values are the
+    // DLL's per-frame code: gone with it.
+    withoutDll(boot) {
+        this.boots = boot;
+        const v = vm(), names = Object.keys(SPEC).filter(w => this.qaPath || !w.startsWith('dr-qa-'));
+        for (const w of names) v.define(w, this.run[w]);
+        this.defined = names.length;
+        if (this.qaPath && boot === 1) this.runQaFile();
+        log.info(`QA words: ${names.length} in JS (boot ${boot}, no DLL${this.qaPath ? `, QA file ${boot === 1 ? 'run' : 'not run again'}` : ''})`);
+    }
 
     tick() {
         if (!this.test || !this.defined) return;

@@ -461,6 +461,54 @@ first redefined in JS after dr_rare_init and compared with the DLL's answers):
   it. The filter's [+0x14a738] hook before it is dr_online_key (ours answers 0). The DLL's own QA flow
   (+0x1b47c - +0x1b65a) feeds made-up events into +0x160a0 too. Plan: replace +0x160a0 (Interceptor.replace,
   fastcall) with ours keeping its state where the DLL keeps it; A/B with long presses and moves in the drive.
+- 2026-12-08 (owner): ports of the features that need a mods/features/<name>.df (vehicle-seats, map-builder,
+  mouse-bindings' rest, 2b-2) are on hold; next is what the DLL does with no feature files, for step 46.
+- 46, investigated (no feature files; a scratch copy with its .df files moved away, title then a run
+  started): Stalker on the DLL only (other modules excluded) over slot 15 (+0x91b0), slot 19 (+0x9940) and
+  +0x118f0 (0xab0b80's) saw 56 blocks of the DLL run. (Stalker froze the game a few seconds into the run
+  each time; the block list was complete by then: no new blocks after the run's first frames.)
+  - 15: the original poll, then the filter, where with no features nothing applies: QA modes off
+    (+0x14a744, +0x14a74c), the grid not shown, [+0x14a738] = dr_online_key (ours answers 0), no feature
+    bits (2, 8, 0x20). With no DLL: the original poll alone.
+  - 19: idle QA watchdogs (map-builder test +0x1504a4, gameplay QA +0x152b40, vehicle QA +0x152b98, title
+    extra +0x152bb4, picker press +0x14be88, cosmetics +0x14fc64, mouse aim +0x152cd8, preferences
+    +0x152cfc / +0x152d04), dr_online_tick through [+0x1504a0] (ours does nothing), the feature-gated parts
+    skipped (flags & 8 / 4 / 0x20, main-menu's text size +0x18f90, +0xe903c = the mouse feature's options
+    file loaded), then the original (originals +0x4c, 0x404010). One part is always on: on screen 0x4d14ec
+    with scene 0x4b4420 / 0x4b4530 / 0x4b4640 (the run's menu: Vehicle / Status / Equip), when no widget
+    has the DLL's handler +0x1a3a0 yet, it adds a button beside the widget [0x86c824] (the top right one,
+    0x47b820): 0x41cb70(0, 0, 0, "", +0x1a3a0), the old one moved left and the new one right by 0.51 of the
+    width, widths 0.7 (+0x4b084 0.51f, +0x4b088 0.7f; 0x41ca70 width, 0x41caf0 height), +0xfc = [0x86c884]
+    (its icon: the wrench). Its handler: event 3 = the generic button (0x47acf0, 3) and a flag (+0x1504b4);
+    others 0x47c050. Next frame with the flag: on 0x4b4420 0x478490(0x4d1374) + 0x474780(0x4d14bc), else
+    0x4749f0, 0x478490(0x4d1400) + 0x474780(0x4d14bc) (to be confirmed: the Options screen, coming back to
+    where it was). So with no DLL that wrench button goes unless JS adds it.
+  - 0xab0b80 (+0x118f0): never called. Its five call sites in `.drmod` (modes 0-4 on 0xab0c80) are all in
+    code that first tests [0xa60080] & 1 (the main-menu feature: its title scene), so it is main-menu's.
+  - Owner (2026-12-08): the wrench button is skipped for now too.
+  - Tried with no DLL (the scratch copy's dr_rare_unlocks.dll renamed, no feature files; the title, then
+    `start-the-actual-game-here`): `.drmod` skips it (GetProcAddress fails, [0xab0c00] stays 0), the game
+    boots, the run starts and its menu is drawn (no wrench), no errors. The scripts declare every word the
+    DLL sets (`defer` in base.df and mods/cheats.df, defaults noop / drop / dr-no-rare-reset /
+    dr-no-*-picker), so with no DLL those defaults run. Nothing in JS fires: the modules wait for the DLL
+    (afterRareInit, or a `*-native` marker word it defines), so the log lacks the recruit / rare / cheat / QA
+    "in JS" lines. Used with no feature file: dr-recruit-starting! (game-start / game-load),
+    dr-clear-rare-rewards (ztown-npc), dr-rare-refresh (perkdef); the rest only from feature files.
+    That copy still had three feature files (cheats, rare-recruitment, rare-rewards): with no DLL their
+    switches stay 1 and `.drmod`'s flags stay 0x3ff (main-menu's title scene came up; rare-collection.js
+    read 6 rares, rightly for rare-rewards on).
+  - Done (`frida/src/modules/no-dll.js`): when the install has no dr_rare_unlocks.dll, native.js's boot
+    hook (right after the game's boot function, where `.drmod` calls dr_rare_init) runs it each VM boot:
+    every dr-feature-* switch back to 0 and the flags at 0xa60080 to 0 (the features' handlers need the
+    DLL: their files are left off, logged once), the marker dr-rare-refresh-native defined, then at once
+    rare-collection.js / recruit.js / rare-words.js / cheat-words.js wired (their no-DLL branches),
+    qa-words.js's withoutDll (the 3 words, the QA-file ones with DRTC_RARE_QA_FILE, the QA file on the
+    first boot), and the "Collection ready" log line. With the DLL it does nothing.
+    Scratch copy, A/B with no feature files, title then a run: the logs give the same counts (0 rares, 32
+    perks, 33 traits, 5 of 5 cheat words, 3 QA words) and the screens match, but for the wrench button.
+    With feature files and no DLL: the stock title, features off, no errors.
+  - The stock exe (no .drmod, e.g. DeathRoadToCanada_frida): no-dll.js does nothing (0xa60080 isn't
+    mapped there; first try wrote it and faulted).
 
 **2026-12-04: Frida host, step 1 (`frida/`, see frida/README.md).** JavaScript now drives dr_online.dll
 instead of the feature pack's closed bridge: new exports `drt_claim_host/start/tick/key/stop/status`;
