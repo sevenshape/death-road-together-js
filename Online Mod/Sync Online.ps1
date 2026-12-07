@@ -320,7 +320,7 @@ function Sync-OnlineGame([string]$GameFolder,[switch]$Verify,[switch]$Vanilla) {
         [IO.File]::WriteAllText((Join-Path $stage 'deathforth\mods\display.df'),'0 fullscreen'+[char]10,$utf8)
         Online-ApplyScripts $stage (Join-Path $payload 'script-edits.json')
         # the JS host (utils/pack.py): the Frida Gadget as dr_online.dll, which the bridge loads, its config
-        # (dr_online.config: run drt-online.js) and the script; a copy from the repo (node utils/run.js --online)
+        # (dr_online.config: run drt-online.js) and the script; a copy from the repo (npm run dev: node utils/run.js)
         # has none of them: the dev runner injects the JS host then
         foreach($name in @('dr_online.dll','dr_online.config','drt-online.js')){
             if(Test-Path -LiteralPath (Join-Path $payload $name)){[IO.File]::Copy((Join-Path $payload $name),(Join-Path $stage $name))}

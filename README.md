@@ -47,7 +47,7 @@ The layout follows [dr2c-mod-loader](https://github.com/sevenshape/dr2c-mod-load
   check and the Steam Cloud transfer). No installer for now (being redone).
 - `tests/`: unit and protocol tests (`npm test`), and a bench that runs 2-4 copies on one PC as different
   fake Steam users (`tests/fake_steam`, `tests/two_copies.ps1`, `npm run bench -- <options>`).
-- `utils/`: `run.js` (the dev runner: `npm run dev -- -t <game exe>` injects the JS host; `npm run dev -- --online <game folder>` puts this repo's `Online Mod` into the game folder and starts it online), `pack.py` (`npm run build:package --
+- `utils/`: `run.js` (the dev runner: `npm run dev` puts this repo's `Online Mod` into the game folder, found in Steam or `-- -t <folder>`, and starts it online), `pack.py` (`npm run build:package --
   <version> --gadget <dll>` makes `Online-Mod.zip`), `test.js` (`npm test`).
 
 ```

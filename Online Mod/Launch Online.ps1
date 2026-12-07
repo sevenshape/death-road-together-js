@@ -32,7 +32,7 @@ try {
     if($SmokeTest -or $TitleTest){$profile=Join-Path $root 'tests\SmokeProfile'}
     $save=Join-Path $profile '.madgarden\DR2C'
     [void][IO.Directory]::CreateDirectory($save)
-    # NoCloud (node utils/run.js --online): no Steam Cloud transfer of the online profile, either way
+    # NoCloud (npm run dev: node utils/run.js): no Steam Cloud transfer of the online profile, either way
     if(!($SmokeTest -or $TitleTest -or $Probe -or $HostTest -or $NoCloud)){
         $journal=Join-Path $root 'cloud/restore-pending.bin'
         if(Test-Path -LiteralPath $journal){Online-CloudRestore $save $journal}
@@ -100,7 +100,7 @@ try {
             # Development: the same test with the JS host (dist/main.js) injected; the runner writes the game's id
             $pidFile=Join-Path $save 'frida-test.pid';if(Test-Path -LiteralPath $pidFile){Remove-Item -LiteralPath $pidFile}
             $env:DRT_SPAWN_PIDFILE=$pidFile
-            $runner=Start-Process -FilePath 'node' -ArgumentList @(('"'+(Join-Path $Frida 'utils\run.js')+'"'),'-t',('"'+$exe+'"'),'-s',('"'+(Join-Path $Frida 'dist\main.js')+'"')) -WorkingDirectory $game -WindowStyle Hidden -PassThru
+            $runner=Start-Process -FilePath 'node' -ArgumentList @(('"'+(Join-Path $Frida 'utils\run.js')+'"'),'--inject-only','-t',('"'+$exe+'"'),'-s',('"'+(Join-Path $Frida 'dist\main.js')+'"')) -WorkingDirectory $game -WindowStyle Hidden -PassThru
             for($i=0;$i -lt 150 -and -not (Test-Path -LiteralPath $pidFile);$i++){Start-Sleep -Milliseconds 200}
             Remove-Item Env:\DRT_SPAWN_PIDFILE -ErrorAction SilentlyContinue
             if(-not (Test-Path -LiteralPath $pidFile)){Stop-Process -Id $runner.Id -ErrorAction SilentlyContinue;throw 'The game did not start under Frida.'}
@@ -130,7 +130,7 @@ try {
         if($Frida){
             # Development: start the game under Frida with the JS host (dist/main.js) injected.
             $run=Join-Path $Frida 'utils\run.js'
-            $proc=Start-Process -FilePath 'node' -ArgumentList @(('"'+$run+'"'),'-t',('"'+$exe+'"'),'-s',('"'+(Join-Path $Frida 'dist\main.js')+'"')) -WorkingDirectory $game -NoNewWindow -PassThru
+            $proc=Start-Process -FilePath 'node' -ArgumentList @(('"'+$run+'"'),'--inject-only','-t',('"'+$exe+'"'),'-s',('"'+(Join-Path $Frida 'dist\main.js')+'"')) -WorkingDirectory $game -NoNewWindow -PassThru
             $null=$proc.Handle # (keeps the exit code: without an open handle ExitCode is empty after exit)
         }else{
             $proc=Start-OnlineGame $exe 'normal'

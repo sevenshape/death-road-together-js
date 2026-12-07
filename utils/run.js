@@ -1,22 +1,22 @@
 #!/usr/bin/env node
-// Dev runner (as dr2c-mod-loader's utils/run.js): start the game under Frida with dist/main.js (`npm run build`)
-// injected before its first instruction runs.
+// Dev runner (as dr2c-mod-loader's utils/run.js): the game online with this repo's code, dist/main.js
+// (`npm run build`) injected by Frida before the game's first instruction runs.
 //
-//     node utils/run.js -t <game exe> [-s <script>]     (npm run dev -- -t <game exe>)
-//     node utils/run.js --online <game folder>          (npm run dev -- --online <game folder>)
+//     node utils/run.js [-t <game folder or prog.exe>] [--prepare-only]     (npm run dev)
+//     node utils/run.js --inject-only -t <prog.exe> [-s <script>]
 //
-// Without -t it asks for prog.exe with a file picker. (Unlike the mod loader it doesn't look the game up in
-// Steam: point it at a test copy, never at the real install and its saves.) -t only injects the JS host: the
-// plain game has no lobby (party.df, online.df) and no feature pack.
-// --online: online play. Copies this repo's `Online Mod` (its files in Git; the overlay's hashes in
-// overlay-manifest.json recomputed, the version "<package.json's>-dev") into <game folder>\Online Mod, keeping
-// what's already there (config, Profile, GameCache), and runs its "Launch Online.ps1 -Windowed -NoCloud -Frida
-// <repo>": the game is copied into Online Mod\GameCache and made online there (the game's own files stay as
-// they are), saves go to Online Mod\Profile, no Steam Cloud transfer, and the JS host is dist/main.js
-// injected by this runner (-s is ignored). --prepare-only: only that far, without starting the game.
-// The game inherits this process's environment and working directory, so "Online Mod/Launch Online.ps1 -Frida
-// <repo>" uses it in place of Start-Process, and tests/two_copies.ps1 -Frida runs one per copy. Prints the
-// script's console, waits for the game and exits with 0, or 3 if the game crashed.
+// The game: -t, else (as the mod loader) Death Road to Canada in Steam (the registry's Steam folder and its
+// other library folders), else a file picker for prog.exe.
+// Default: copies this repo's `Online Mod` (its files in Git; the overlay's hashes in overlay-manifest.json
+// recomputed, the version "<package.json's>-dev") into <game folder>\Online Mod, keeping what's already there
+// (config, Profile, GameCache), and runs its "Launch Online.ps1 -Windowed -NoCloud -Frida <repo>": the game is
+// copied into Online Mod\GameCache and made online there (the game's own files stay as they are), saves go to
+// Online Mod\Profile, no Steam Cloud transfer, and the launcher starts the game with --inject-only.
+// --prepare-only: only that far, without starting the game.
+// --inject-only: only start <prog.exe> under Frida with the script (-s, default dist/main.js): what
+// "Online Mod/Launch Online.ps1 -Frida <repo>" and tests/two_copies.ps1 -Frida use (on a plain game folder there
+// is no lobby: party.df, online.df and the feature pack come with Online Mod). The game inherits this process's
+// environment. Prints the script's console, waits for the game and exits with 0, or 3 if the game crashed.
 //   DRT_SPAWN_PIDFILE=<path>: write the game's process id there once it runs (the bench finds its window).
 //   DRT_SPAWN_LOG=<path>: write what it would print to that file instead.
 //   DRT_FRIDA_RUNTIME=qjs: Frida's QuickJS instead of V8.
@@ -60,12 +60,52 @@ async function openGameExeFile(title = 'Select Game File') {
     }
 }
 
-// --online: this repo's `Online Mod` into <game>\Online Mod, then its launcher with the dev runner
-function runOnline(gameArg, prepareOnly) {
+// the Steam folder from the registry (as the mod loader), or ''
+async function steamPath() {
+    for (const [key, value] of [['HKLM\\SOFTWARE\\WOW6432Node\\Valve\\Steam', 'InstallPath'], ['HKCU\\Software\\Valve\\Steam', 'SteamPath']]) {
+        try {
+            const { stdout } = await execFileAsync('reg', ['query', key, '/v', value], { encoding: 'utf8' });
+            const m = stdout.match(new RegExp(`${value}\\s+REG_SZ\\s+(.+)`));
+            if (m) return path.normalize(m[1].trim());
+        } catch (e) { }
+    }
+    return '';
+}
+
+// Death Road to Canada's folder in Steam: the Steam folder's library, then the others in libraryfolders.vdf
+async function findGameDir() {
+    if (process.platform !== 'win32') return '';
+    const steam = await steamPath();
+    if (!steam) return '';
+    const libraries = [steam];
+    try {
+        const vdf = fs.readFileSync(path.join(steam, 'steamapps', 'libraryfolders.vdf'), 'utf8');
+        for (const m of vdf.matchAll(/"path"\s+"([^"]+)"/g)) libraries.push(path.normalize(m[1].replace(/\\\\/g, '\\')));
+    } catch (e) { }
+    for (const lib of libraries) {
+        const dir = path.join(lib, 'steamapps', 'common', 'DeathRoadToCanada');
+        if (fs.existsSync(path.join(dir, 'prog.exe'))) return dir;
+    }
+    return '';
+}
+
+// the game's folder: -t (a folder or its prog.exe), else Steam, else the picker
+async function gameDir(target) {
+    let dir = target ? path.resolve(target) : await findGameDir();
+    if (!dir) {
+        const exe = await openGameExeFile();
+        if (!exe) throw new Error('Death Road to Canada not found in Steam: pass -t <game folder>');
+        dir = path.dirname(exe);
+    }
+    if (/\.exe$/i.test(dir)) dir = path.dirname(dir);
+    if (!fs.existsSync(path.join(dir, 'prog.exe'))) throw new Error(`${dir}: no prog.exe (pass the game's folder)`);
+    return dir;
+}
+
+// the default: this repo's `Online Mod` into <game>\Online Mod, then its launcher with the dev runner
+function runOnline(game, prepareOnly) {
     const repo = path.resolve(__dirname, '..');
-    let game = path.resolve(gameArg);
-    if (/\.exe$/i.test(game)) game = path.dirname(game);
-    if (!fs.existsSync(path.join(game, 'prog.exe'))) throw new Error(`${game}: no prog.exe (pass the game's folder)`);
+    say(`[run] game: ${game}`);
     const dest = path.join(game, 'Online Mod');
     const files = execFileSync('git', ['ls-files', '-z', '--', 'Online Mod'], { cwd: repo, encoding: 'utf8' })
         .split('\0').filter(Boolean);
@@ -94,17 +134,16 @@ function runOnline(gameArg, prepareOnly) {
 async function main() {
     const program = new Command();
     program
-        .description('Start the game under Frida with the JS host injected')
-        .option('-t, --target <path>', 'the game exe (prog.exe of a test copy)')
-        .option('-s, --script <path>', 'the script to inject', path.join(__dirname, '..', 'dist', 'main.js'))
-        .option('--online <game folder>', "online play: this repo's Online Mod into the game folder, run through its launcher")
-        .option('--prepare-only', 'with --online: put Online Mod in and prepare GameCache, without starting the game')
+        .description("The game online with this repo's code: Online Mod into the game folder, started through its launcher with the JS host injected")
+        .option('-t, --target <path>', 'the game folder or its prog.exe (default: found in Steam, else a picker)')
+        .option('--prepare-only', 'put Online Mod in and prepare GameCache, without starting the game')
+        .option('--inject-only', 'only start prog.exe under Frida with the script (the launcher and the bench use it)')
+        .option('-s, --script <path>', 'with --inject-only: the script to inject', path.join(__dirname, '..', 'dist', 'main.js'))
         .parse(process.argv);
     const args = program.opts();
-    if (args.online) return runOnline(args.online, args.prepareOnly);
+    if (!args.injectOnly) return runOnline(await gameDir(args.target), args.prepareOnly);
 
-    if (!args.target && !(args.target = await openGameExeFile())) throw new Error('No game exe: pass -t <prog.exe>');
-    const target = path.resolve(args.target);
+    const target = path.join(await gameDir(args.target), 'prog.exe');
     const source = fs.readFileSync(args.script, 'utf-8');
 
     const device = await frida.getLocalDevice();
@@ -143,7 +182,10 @@ async function main() {
     process.exit(code);
 }
 
-main().catch(err => {
-    say('[spawn]', err && err.stack || err);
-    process.exit(1);
-});
+if (require.main === module) {
+    main().catch(err => {
+        say('[run]', err && err.message || err);
+        process.exit(1);
+    });
+}
+module.exports = { findGameDir, gameDir };

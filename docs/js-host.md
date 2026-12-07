@@ -397,9 +397,9 @@ package runs).
 npm install
 npm run build        # index.js + src/ -> dist/main.js (frida-compile)
 npm test             # every tests/*.test.js
-npm run dev -- -t <test copy>\prog.exe  # build, then start it under Frida (utils/run.js): the JS host only
-npm run dev -- --online <game folder>   # online play: this repo's Online Mod into <game folder>\Online Mod,
-                                        # then its launcher with -Frida -NoCloud (--prepare-only: no game)
+npm run dev          # build, then online play (utils/run.js): this repo's Online Mod into the game folder
+                     # (found in Steam, or -- -t <folder>), then its launcher with -Frida -NoCloud
+                     # (-- --prepare-only: no game; -- --inject-only -t <prog.exe>: only the JS host injected)
 ```
 
 Or run a copy that already has Online Mod (`-NoCloud`: no Steam Cloud transfer):
