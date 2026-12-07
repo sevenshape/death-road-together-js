@@ -274,6 +274,58 @@ first redefined in JS after dr_rare_init and compared with the DLL's answers):
   vehicle-seats / map-builder / mouse-bindings feature files added for the run, then removed): all 8 QA words
   and the QA file, then the 3 others twice and a log line read back: 26 checks, 0 mismatches. Bench: no
   errors.
+- 45 (investigated; nothing to port on its own): the hotkeys, the ini and the window / COM part are not
+  separate code: each is inside a feature's handlers. Found from the DLL's `call [IAT]` sites (owners by the
+  nearest known function) and the strings near them; a runtime trace of those APIs on the title screen saw
+  no calls (they run only on those features' screens):
+  - Hotkeys: GetAsyncKeyState only in slot 14's handler (+0x8e60, main-menu / vehicle-seats): the four arrow
+    keys (VK 0x25-0x28), only while the game's window is in front (GetForegroundWindow +
+    GetWindowThreadProcessId).
+  - Ini: the main-menu feature's text size: `%APPDATA%\.madgarden\DR2C\menu-ui.ini`, [Display] TextPercent =
+    70 + 10 i (the older TextSize 0-4 read as 80 + 10 n, else 90; loaded by +0x18f90); one write is the
+    slider's, the other four writes and the read are its Options self-test ("Slider step or persistence
+    failed"). Our text-size.js is the same preference in `online-ui.ini`: with the main-menu feature on there
+    are two text sizes (to decide when main-menu is ported: share one file or keep both).
+  - Window / COM: the map-builder feature's Map / Tileset Builder: a child window hosting WebView2
+    (CreateCoreWebView2EnvironmentWithOptions, SDL_GetWindowWMInfo for the parent, CoInitializeEx,
+    virtual hosts editor. / art. / rooms.mapbuilder.test, DRTC_MAP_BUILDER_QA), ~+0x17c00-+0x18900.
+  - VirtualProtect / VirtualQuery: the MinGW runtime's pseudo-relocator at load, not a feature.
+  So the rest of the DLL is its handlers; the order (owner confirmed 2026-12-07): main-menu next
+  (slots 13, 14, 35, 36, the arrow keys, the text size), then rare-rewards, cheats (with the grid screen),
+  vehicle-seats, map-builder (WebView2), with 15, 19 and 0xab0b80 alongside whichever they serve; then 46.
+- 45, main-menu (done): `frida/src/modules/main-menu.js`, the main-menu feature's four dispatch handlers in JS
+  (plain JS, not a CModule: slot 36 is every text span, as text-size.js's span wrapper already is; JS
+  doubles are the DLL's SSE arithmetic exactly). On the alternate title menu (screens 0x4d145c / 0x4d147c):
+  - 13 (0x4321b0, a player's pointer at x, y): over no button (0x431460) that player's hovered button
+    (0x79da80 + 0x38 i, +0x34) is cleared instead.
+  - 14 (0x431b60, a player's cursor step; also vehicle-seats): W A S D / arrows held (GetAsyncKeyState,
+    only with the game's window in front) mark keyboard use; a pointer move or mouse button clears it. A
+    select (last argument set) on a real, shown button: with the keyboard in use, as before; with the mouse
+    only player 1, only on the button under the pointer, the cursor placed on it (its centre; its size
+    +0x28 / +0x2c over the unit, put back after). Player 1's step is held on two seat screens while the
+    DLL's vehicle-seats state (+0x14bf60, +0x14bf74) is set (read from the DLL until that feature is ported).
+  - 35 (0x41bc00, the button list's draw): the button under the pointer, the time, and a mark for 36 (the
+    exe's cell 0xab0a80, dr_rare_init's struct +0x28, holds the button being drawn).
+  - 36 (0x403630, Draw.Span) inside a button: drawn at the menu text size ((70 + 10 level) %, the level
+    still the DLL's +0x62078; not with flag bit 30), kept inside the button (cut at the last whole
+    character; centred text that is too wide is drawn from the left), and the hovered button's label
+    scrolls when too wide: ".." at the cut ends, still for 450 ms, 36 units a second, 600 ms at the end
+    (fmod of the time since that label was first seen), one scrolling label a frame.
+  They replace the DLL's in the dispatch table after each dr_rare_init, when the feature is on and the
+  DLL's slots are the known ones. Left to the DLL for now: the menu text size itself (+0x18f90 from its
+  per-frame handler, slot 19: menu-ui.ini, the Options slider +0x1a3d0, the button gaps and display-mode
+  captions, the same as our text-size.js does with online-ui.ini) and its QA flows that test these
+  (+0x1ad50, +0x1ae80, +0x1ccb0, inside slot 19). Still open: share one text size with text-size.js or
+  keep both (with the feature on, the Options page has both sliders, and a button's label inside the list
+  gets both scales). A/B (DRTC_TEST_MAIN_MENU=1 / 2): the DLL's handlers stay; at each of their calls this
+  code runs on a shadow of what it writes (its calls of the originals recorded, the DLL's seen through
+  the originals' trampolines), compared after, then the DLL's state carried on as ours; =2 also drives
+  the title (SDL motion events onto each button, a long one-word label, the Down arrow held through
+  GetAsyncKeyState / GetWindowThreadProcessId answers, player 1's selection set): scratch copy with
+  main-menu.df: 1037580 checks, 0 mismatches, every path but three (a seat screen, no room at all,
+  another player's mouse select: in the unit test). =3: driven, with ours in the slots (screenshots: the
+  label scrolls while hovered, cut otherwise). `node tests/main-menu.test.js`: 43 checks. Bench (its
+  copies turn main-menu on): ours in the slots in both, no errors.
 
 **2026-12-04: Frida host, step 1 (`frida/`, see frida/README.md).** JavaScript now drives dr_online.dll
 instead of the feature pack's closed bridge: new exports `drt_claim_host/start/tick/key/stop/status`;
