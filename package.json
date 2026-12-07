@@ -11,11 +11,16 @@
     "which": "which frida-compile && frida-compile --version && which frida && frida --version",
     "build": "node -e \"const fs=require('fs');fs.rmSync('dist',{recursive:true,force:true});fs.mkdirSync('dist');\" && frida-compile index.js -o dist/main.js",
     "test": "node utils/test.js",
-    "dev": "npm run build && py -I utils/spawn.py",
+    "dev": "npm run build && node utils/run.js",
     "bench": "npm run build && powershell -NoProfile -ExecutionPolicy Bypass -File tests/two_copies.ps1 -Frida .",
     "build:package": "npm run build && py -I utils/pack.py"
   },
   "devDependencies": {
-    "@types/frida-gum": "^19.1.0"
+    "@types/frida-gum": "^19.1.0",
+    "commander": "^15.0.0",
+    "frida": "^17.15.0"
+  },
+  "allowScripts": {
+    "frida@17.15.0": true
   }
 }

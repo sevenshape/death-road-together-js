@@ -57,7 +57,7 @@ release), the EXTRA menu entry.
    and compare on the same inputs (done for friend-code parsing).
 
 **Step 3 (done): the bench runs under Frida.** `tests/two_copies.ps1 -Frida <repo>` starts every
-copy through `utils/spawn.py` (it writes the game's pid to `profile_N\game.pid` for the bench, and its
+copy through `utils/run.js` (it writes the game's pid to `profile_N\game.pid` for the bench, and its
 console to `profile_N\spawn.log`) and prints each copy's `online-js.log`. Run it with Windows
 PowerShell (`powershell.exe -File`), not PowerShell 7 (its `Add-Type` needs .NET Framework).
 Tested 2026-12-04, two copies: lobby (host creates, guest accepts the invite and joins), then a started
@@ -111,7 +111,7 @@ first frame to the shards, winner and losers) give the same 128,330 squares **bi
 compiled with recording stubs. Bench under Frida: lobby tags as before; `DRTC_TEST_DICE=1` shows the
 dice, the blessing and the shards like the C++ path.
 Speed: Frida's default QuickJS ran the dice at 11-34 FPS; the dev runner now uses **V8**
-(`spawn.py`, `DRT_FRIDA_RUNTIME` to change) and they run at 59-60. A production Gadget must be set to
+(`run.js`, `DRT_FRIDA_RUNTIME` to change) and they run at 59-60. A production Gadget must be set to
 V8 too (`"runtime": "v8"` in its config).
 
 **Step 7a (done): the vote's host decisions run in JS** (`src/modules/vote-flow.js`, from `vote.h` and the
@@ -397,16 +397,18 @@ package runs).
 npm install
 npm run build        # index.js + src/ -> dist/main.js (frida-compile)
 npm test             # every tests/*.test.js
-npm run dev -- <test copy>\prog.exe   # build, then start it under Frida (utils/spawn.py)
+npm run dev -- -t <test copy>\prog.exe  # build, then start it under Frida (utils/run.js): the JS host only
+npm run dev -- --online <game folder>   # online play: this repo's Online Mod into <game folder>\Online Mod,
+                                        # then its launcher with -Frida -NoCloud (--prepare-only: no game)
 ```
 
-Run a test copy with the mod installed (never the real install: see AGENTS.md):
+Or run a copy that already has Online Mod (`-NoCloud`: no Steam Cloud transfer):
 
 ```powershell
 & "<test copy>\Online Mod\Launch Online.ps1" -Windowed -Frida "<repo>"
 ```
 
-`-Frida` makes the launcher start the game through `utils/spawn.py`, which injects `dist/main.js` before
+`-Frida` makes the launcher start the game through `utils/run.js`, which injects `dist/main.js` before
 the game's first instruction. Logs: `online-js.log` next to `online.log`
 (`<test copy>\Online Mod\Profile\.madgarden\DR2C`), and the runner's console.
 
@@ -443,7 +445,7 @@ default mode; `-Frida <repo>` uses the dev runner).
   lobby's script words. `src/modules/picker.js`: the character picker and the run's setup.
   `src/modules/lobby-frame.js`: the title's lobby frame, cards and bots. `src/modules/progression.js`:
   unlocks and shared progress. `src/modules/crew.js`: the road crew roster. `src/modules/rare-library.js`: the rare library. `src/modules/rare-collection.js`: the rare collection (the feature pack's `dr_party_*` exports and its save file; tested by `tests/rare-collection.test.js`). `src/modules/recruit.js`: the recruit words (the next recruit's perk / trait, its queue file, a rare perk's description; tested by `tests/recruit.test.js`); `src/modules/recruit-text.js`: the description texts (the feature pack's). `src/modules/rare-words.js`: the apply / import-event / capture words (a rare's perk or trait on a character, its event word). `src/modules/cheat-words.js`: the cheats feature's mission-time hold and picker-grid words (tested by `tests/cheat-words.test.js`). `src/modules/qa-words.js`: the feature pack's test / QA words, its QA file runner and log lines (tested by `tests/qa-words.test.js`). `src/modules/no-dll.js`: with no dr_rare_unlocks.dll in the install, its part after each VM boot (features off, the word modules wired, the QA words; step 46). `src/modules/main-menu.js`: the main-menu feature's dispatch handlers (the alternate title menu's pointer, keyboard use and selects, and its button labels: text size, cut, scrolling; tested by `tests/main-menu.test.js`). `src/modules/rare-rewards.js`: the rare-rewards feature's dispatch handlers (a character wearing collected rares' parts, as the game's drawing, sprite and character-maker functions see it, the maker's arrows stepping through them, a rare's perk / trait in the maker's lists with its gold frame and description, the maker's picker label and the grid it opens; tested by `tests/rare-rewards.test.js`); `src/modules/picker-names.js`: the picker's name and sprite tables (the feature pack's); `src/modules/cheats.js`: the cheats feature's dispatch handlers, part 1 (a joining survivor: the rare collect and the one-use next-survivor perk / trait; the held mission time; tested by `tests/cheats.test.js`); `src/modules/grid-screen.js`: the cheats feature's picker-grid screen (its cells, scrollbar, hover panel and keys; tested by `tests/grid-screen.test.js`); `src/rare-init.js`: the one hook after `dr_rare_init` those handler modules share. `src/modules/mission-send.js`: the host's mission send. `src/modules/mission-receive.js`: the mission's packets and the seat tick. `src/modules/mission-tick.js`: the mission's per-frame work.
-- `package.json`: the npm scripts (build, test, dev, bench, build:package). `utils/spawn.py`: dev runner.
+- `package.json`: the npm scripts (build, test, dev, bench, build:package). `utils/run.js`: dev runner.
   `utils/pack.py`: the package. `utils/test.js`: runs the tests. `jsconfig.json` / `tsconfig.json`: editor
   types (`@types/frida-gum`). `cliff.toml`: git-cliff, for `CHANGELOG.md`.
 - Production: `src/host.js` (answers the bridge's lookups), `utils/pack.py --gadget`,

@@ -81,8 +81,12 @@ function Online-Inventory([string]$Root,[switch]$Runtime) {
         }
     }
     if($Runtime){
-        # the JS host: the Frida Gadget as dr_online.dll (the bridge loads it), its config and the script
-        $names+=@('dr_online.dll','dr_online.config','drt-online.js','online-content.dat')
+        # the JS host: the Frida Gadget as dr_online.dll (the bridge loads it), its config and the script (none
+        # of them in a copy from the repo: the dev runner injects the JS host then)
+        $names+='online-content.dat'
+        foreach($name in @('dr_online.dll','dr_online.config','drt-online.js')){
+            if(Test-Path -LiteralPath (Join-Path $Root $name)){$names+=$name}
+        }
     }
     foreach($name in $names){
         $item=Get-Item -LiteralPath (Join-Path $Root $name)
@@ -316,9 +320,10 @@ function Sync-OnlineGame([string]$GameFolder,[switch]$Verify,[switch]$Vanilla) {
         [IO.File]::WriteAllText((Join-Path $stage 'deathforth\mods\display.df'),'0 fullscreen'+[char]10,$utf8)
         Online-ApplyScripts $stage (Join-Path $payload 'script-edits.json')
         # the JS host (utils/pack.py): the Frida Gadget as dr_online.dll, which the bridge loads, its config
-        # (dr_online.config: run drt-online.js) and the script
+        # (dr_online.config: run drt-online.js) and the script; a copy from the repo (node utils/run.js --online)
+        # has none of them: the dev runner injects the JS host then
         foreach($name in @('dr_online.dll','dr_online.config','drt-online.js')){
-            [IO.File]::Copy((Join-Path $payload $name),(Join-Path $stage $name))
+            if(Test-Path -LiteralPath (Join-Path $payload $name)){[IO.File]::Copy((Join-Path $payload $name),(Join-Path $stage $name))}
         }
         if($bridge){[IO.File]::Copy((Join-Path $payload 'r5-bridge.dll'),(Join-Path $stage 'dr_rare_unlocks.dll'),$true)}
         Online-WriteFeatureSettings $stage

@@ -1,6 +1,6 @@
 'use strict';
 // Death Road Together, Frida host. Runs inside the game process, either
-//  - injected by the dev runner (utils/spawn.py, `npm run dev`) at process start, or
+//  - injected by the dev runner (utils/run.js, `npm run dev`) at process start, or
 //  - in production, inside the Frida Gadget installed as dr_online.dll (dr_online.config runs drt-online.js),
 //    which Online Mod\Start Game.ps1 loads into the game before its first instruction (step 39).
 // Built with frida-compile (`npm run build`: dist/main.js). That bundle is Frida's own package format, so

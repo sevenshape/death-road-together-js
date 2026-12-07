@@ -6,7 +6,7 @@
 # Gadget: a frida-gadget-...-windows-x86.dll (default: $env:DRT_GADGET): the production loading (no runner): it
 #   goes in as dr_online.dll (the bridge loads it) with dr_online.config and dist/main.js as drt-online.js
 # Frida: this repo's folder (`npm run bench` passes it): every copy starts under Frida with dist/main.js (the JS host)
-# through utils/spawn.py (needs the frida Python package; run `npm run build` first).
+# through utils/run.js (needs `npm install` for the frida Node package; run `npm run build` first).
 # Env: extra variables per copy, "n:NAME=value;n:NAME=value".
 # Autoplay: the host votes for the first choice and closes road panels by itself (DRTC_TEST_AUTOPLAY).
 # HostEval / GuestEval: DRTC_TEST_EVAL for copy 1 / the others: "ms:script words|ms:script words".
@@ -71,12 +71,12 @@ for ($n = 1; $n -le $Players; $n++) {
     foreach ($item in @(if ($Env) { $Env -split ';' })) { $who, $kv = $item -split ':', 2; if ([int]$who -eq $n) { $k, $v = $kv -split '=', 2; $ev[$k] = $v } }
     if ($n -gt 1 -and $GuestEval) { $ev['DRTC_TEST_EVAL'] = $GuestEval }
     if ($Frida) {
-        # the runner (Python) starts the game; the bench works with the game's own process
+        # the runner (node utils/run.js) starts the game; the bench works with the game's own process
         $pidFile = Join-Path $prof 'game.pid'
         $ev['DRT_SPAWN_PIDFILE'] = $pidFile
         $ev['DRT_SPAWN_LOG'] = Join-Path $prof 'spawn.log'
-        $psi.FileName = (& py -c 'import sys; print(sys.executable)').Trim()   # (py.exe mangles quoted arguments)
-        $psi.Arguments = '-I "{0}" "{1}" "{2}"' -f (Join-Path $Frida 'utils\spawn.py'), (Join-Path $game 'prog.exe'), (Join-Path $Frida 'dist\main.js')
+        $psi.FileName = (Get-Command node -CommandType Application | Select-Object -First 1).Source
+        $psi.Arguments = '"{0}" -t "{1}" -s "{2}"' -f (Join-Path $Frida 'utils\run.js'), (Join-Path $game 'prog.exe'), (Join-Path $Frida 'dist\main.js')
         $psi.CreateNoWindow = $true
         $runners += [System.Diagnostics.Process]::Start($psi)
         for ($w = 0; $w -lt 100 -and -not (Test-Path $pidFile); $w++) { Start-Sleep -Milliseconds 200 }

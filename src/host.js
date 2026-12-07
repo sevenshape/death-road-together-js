@@ -71,7 +71,7 @@ function makeProfile() {
 const keepAlive = [];
 
 function install() {
-    // one JS host a process: the dev runner (utils/spawn.py) on a game folder that also has the Gadget as
+    // one JS host a process: the dev runner (utils/run.js) on a game folder that also has the Gadget as
     // dr_online.dll would otherwise start a second one when the bridge loads it. (The process id: children
     // inherit the variable, and the updater relaunches the game.)
     if (win.getEnv('DRT_JS_HOST') === String(Process.id)) return null;
