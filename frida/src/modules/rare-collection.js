@@ -30,7 +30,7 @@ const ENTRY = 0x560, MAX = 400, IMAGE = 0x2e0, HEADER = 16, MAGIC = 0x52435244, 
 const E = { name: 0x2e0, perk: 0x310, trait: 0x338, path: 0x360, event: 0x2dc };
 const C = { name: 0x1c, perk: 0x44, trait: 0x6c, kind: 0xf, alive: 0x14, large: 0xd0, special: 0xd2, look: 0xd4, look2: 0xd6, state: 0x1fc, event: 0x2dc };
 const PATH_BYTES = 0x200, NAME_LIMIT = 63, PATH_DEPTH = 12;
-const FILE_NAME = 'dr-rare-unlocks.v1.data', LOG_NAME = 'dr-rare-unlocks.log';
+const FILE_NAME = 'dr-rare-unlocks.v1.data';
 
 // which specials a body may wear (the DLL's table: bit 0 of a byte per special, small / large bodies)
 const SMALL_OK = [[1, 108], [111, 123], [125, 135], [144, 167]], LARGE_OK = [[1, 3]];
@@ -313,9 +313,8 @@ class RareCollection {
         log.info(`rare collection: emptied (${was} rare characters)`);
         return { entries };
     }
-    appendLog(line) {
-        try { const f = new File(`${this.core.saveDir}\\${LOG_NAME}`, 'a'); f.write(`${line}\n`); f.close(); } catch (e) { /* as the DLL: best effort */ }
-    }
+    // the feature pack's log (qa-words.js writes its lines as the DLL does: CRLF)
+    appendLog(line) { require('./qa-words').appendLog(this.core.saveDir, line); }
     syncNative(i) { this.native.add(i * ENTRY).writeByteArray(this.table.slice(i * ENTRY, (i + 1) * ENTRY).buffer); }
 
     // ---- the five exports ----

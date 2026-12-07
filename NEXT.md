@@ -254,6 +254,26 @@ first redefined in JS after dr_rare_init and compared with the DLL's answers):
   So most of the DLL is these handlers, not its words: steps 44-45 as planned, then (owner to confirm)
   the handlers one feature at a time (rare-rewards, cheats with the grid screen, vehicle-seats,
   main-menu, map-builder; 15, 19 and 0xab0b80 alongside whichever they serve), before step 46 (no DLL).
+- 44 (done): `frida/src/modules/qa-words.js`. The DLL's test words that only set what its own per-frame code
+  then acts on (the feature pack's own QA flows; our Online Mod/tests/*.df use our qa-title.js words, not
+  these): dr-title-test-cursor (a flag), dr-title-test-cars (-- 120), dr-mouse-arm-test (binds actions 5 / 6
+  to 0x105 / 0x200 through the game's 0x430b60, saves with 0x474f20; -- 1), and with DRTC_RARE_QA_FILE
+  dr-qa-title-extra / arm-gameplay / arm-vehicle (vehicle-seats) / arm-cosmetics / display ( n -- ) /
+  default-preferences / map-builder (map-builder) / mouse-aim ( n -- ) (mouse) (a flag, a value, the time).
+  These are taken over where the DLL defines them: dr_rare_init's calls to the game's define (0x4242a0) are
+  watched while it runs and get our function (theirs kept): the QA file runs inside dr_rare_init, before
+  any later wiring could. Ours keeps the values; the DLL's function runs after it and its stores (found from
+  its own mov instructions) are compared (times within 2 s). The QA file runner: first boot only, "rb", at
+  most 0x4e1f bytes, up to a NUL, evaluated whole; ours prepares the same text and it is compared with what
+  dr_rare_init evaluates (its evaluate calls watched too); `runQaFile` is for step 46. The log
+  (dr-rare-unlocks.log): fopen "a" + "%s\n" in text mode, so CRLF lines: RareCollection.appendLog wrote
+  LF (only used without the DLL): it now writes them as the DLL does ('ab', CRLF); `readyLine` is the
+  startup line for step 46. Left to the DLL (they test its own handlers; they go with those):
+  dr-mouse-test, dr-mouse-persist-test, dr-rare-test-cosmetics. Test switch DRTC_TEST_QA_WORDS=1 (with
+  DRTC_RARE_QA_FILE for the QA words). `node tests/qa-words.test.js`: 11 checks. Scratch copy (with
+  vehicle-seats / map-builder / mouse-bindings feature files added for the run, then removed): all 8 QA words
+  and the QA file, then the 3 others twice and a log line read back: 26 checks, 0 mismatches. Bench: no
+  errors.
 
 **2026-12-04: Frida host, step 1 (`frida/`, see frida/README.md).** JavaScript now drives dr_online.dll
 instead of the feature pack's closed bridge: new exports `drt_claim_host/start/tick/key/stop/status`;
