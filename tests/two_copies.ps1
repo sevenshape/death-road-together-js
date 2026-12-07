@@ -1,6 +1,8 @@
 ﻿param([int]$Seconds = 40, [int]$Players = 2, [string]$Shots = "", [int]$ShotEvery = 0, [string]$Root = "$HOME\Desktop\projects\online_test",
-      [string]$Keys = "", [string]$HostEval = "", [string]$GuestEval = "", [switch]$SkipTutorial, [switch]$Autoplay, [string]$Env = "", [switch]$NoHost, [string]$Frida = "", [string]$Gadget = "")
+      [string]$Keys = "", [string]$HostEval = "", [string]$GuestEval = "", [switch]$SkipTutorial, [switch]$Autoplay, [string]$Env = "", [switch]$NoHost, [string]$Frida = "", [string]$Gadget = "", [string]$Features = "")
 # NoHost: copy 1 doesn't create a lobby (plain title screens).
+# Features: the feature pack's features switched on in the game copy, "cheats,rare-rewards" (mods/features/<name>.df,
+#   written after the prepare step, which puts the game copy back as it was on the next run).
 # Gadget: a frida-gadget-...-windows-x86.dll (default: $env:DRT_GADGET): the production loading (no runner): it
 #   goes in as dr_online.dll (the bridge loads it) with dr_online.config and frida/dist/index.js as drt-online.js
 # Frida: the frida/ folder of this repo: every copy starts under Frida with frida/dist/index.js (the JS host)
@@ -37,6 +39,10 @@ if (-not (Test-Path $realApi)) { Copy-Item (Join-Path $game 'steam_api.dll') $re
 Copy-Item (Join-Path $repo 'target\fake_steam\steam_api.dll') (Join-Path $game 'steam_api.dll') -Force
 Get-ChildItem $game -Filter 'fake_steam_*.log' | Remove-Item
 [IO.File]::WriteAllText((Join-Path $game 'deathforth\mods\display.df'), "0 fullscreen`n", [Text.Encoding]::ASCII)
+foreach ($f in @(if ($Features) { $Features -split ',' })) {
+    $dir = Join-Path $game 'deathforth\mods\features'; New-Item -ItemType Directory -Force $dir | Out-Null
+    [IO.File]::WriteAllText((Join-Path $dir "$f.df"), "1 to dr-feature-$f`n", [Text.Encoding]::ASCII)
+}
 $procs = @(); $runners = @()
 for ($n = 1; $n -le $Players; $n++) {
     $prof = Join-Path $Root "profile_$n"

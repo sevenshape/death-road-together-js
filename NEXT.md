@@ -388,6 +388,36 @@ first redefined in JS after dr_rare_init and compared with the DLL's answers):
   =3 live: the gold frames on TRAIT and on the rare perks in the list, the rare part's label gold, the
   rare's description. `node tests/rare-rewards.test.js`: 428 checks (the arrows' edges, the frame's sizes,
   21's cases). Bench: join, the run, the guest draws the host's world, no errors. Left: 0 and 4 (cheats).
+- 45, cheats part 1 (done): `frida/src/modules/cheats.js`, the cheats feature's slots 0 and 20:
+  - 0 (0x4492f0, i, b: a character joins the party, the scripts' `.recruit`; its prologue moved to the
+    trampoline 0xab0540): the character (0x428ae0 (i)) looked at before; the original; the rare collect on
+    it (rare-collection.js's capture, which also hands it to the DLL's +0x1420 and compares: so a rare
+    recruited in play now reaches the JS collection too; before, only the DLL's slot 0 collected it); then,
+    with cheats on, no starting party being made, a character that wasn't there before (+0xf 2, +0x14),
+    alive, +0x96 0: the queued next-survivor perk / trait found by name in the lists and written to +0x44 /
+    +0x6c where its record has an apply word (+0x134); when one was: the queue cleared (the DLL's copy too)
+    and saved (recruit.js's saveQueue(own)), "<i> #c <1|2|3> dr-next-recruit-apply" evaluated, the log line
+    "Applied and cleared the one-use next survivor guarantee". In when rare-rewards or cheats is on (slot
+    0's mask is both).
+  - 20 (0x4488a0, the mission's time step): held (cheat-words.js's dr-hold-mission-time) the time put back;
+    with a snapshot, 0x9d62c8 (4 bytes) and 0x9d62d0 (6 doubles) put back instead of the original; else the
+    original and (held) the snapshot taken. The DLL's per-frame handler and QA flows read the hold state
+    (+0xe91a4-+0xe91e3): ours writes its snapshot there too.
+  recruit.js's dr-recruit-starting! counter misses the calls the scripts make right after a VM boot (the
+  start of a run, before recruit.js has put its words in: the DLL's had 2, recruit.js's 0); while the DLL
+  is there slot 0 takes the DLL's. For 46 (no DLL) recruit.js's words have to go in before the scripts run.
+  A/B (DRTC_TEST_CHEATS=1 / 2) without Interceptor (calls made from inside a hook's callback pass its hooks
+  by, and the test's evaluations run in the frame hook's): ours in the dispatch slot calls the DLL's handler,
+  ours in the originals table the original; ours runs after on what it would have seen (the character
+  before, the names after the original, the queue, the hold state), its writes and evaluation compared. The
+  DLL's evaluate is watched with Interceptor, the drive (=2 / 3) run from a test-only thunk in slot 19 (the
+  game's own call) so that hook fires. Scratch copy (cheats.df added there): a perk, a trait, both, a rare's,
+  none queued, survivors recruited: 0 mismatches; applied 1, 2, 3 and not-a-new-recruit ran. Bench with the
+  host's A/B (`two_copies.ps1 -Features cheats`, new: mods/features/<name>.df written after the prepare
+  step, which removes it on the next run) and the mission time held / let go twice: 89108 checks, 0
+  mismatches; 20's run, snapshot and held paths. =3 live: the guarantees applied, the queue file written,
+  the log lines. `node tests/cheats.test.js`: 34 checks. Bench: no errors. Left: 4 and the grid screen (part
+  2).
 
 **2026-12-04: Frida host, step 1 (`frida/`, see frida/README.md).** JavaScript now drives dr_online.dll
 instead of the feature pack's closed bridge: new exports `drt_claim_host/start/tick/key/stop/status`;

@@ -28,6 +28,7 @@ game_b/
 !/tests/qa-words.test.js
 !/tests/main-menu.test.js
 !/tests/rare-rewards.test.js
+!/tests/cheats.test.js
 !/tests/two_copies.ps1
 !/tests/fake_steam/
 !/tests/fake_steam/*.cpp

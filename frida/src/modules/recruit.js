@@ -380,10 +380,11 @@ class Recruit {
             if (r && !r.add(R.added).readS32()) for (let k = 0; k < name.length; k++) this.queue[0x28 * kind + k] = name.charCodeAt(k) & 0xff;
         });
     }
-    // written by the DLL while it is there (compared); without it here
-    saveQueue() {
+    // written by the DLL while it is there (compared); without it here, or when own (cheats.js's slot 0 in
+    // place of the DLL's, which would have written it)
+    saveQueue(own = false) {
         const bytes = serializeNext(this.queue);
-        if (this.dllModule()) {
+        if (this.dllModule() && !own) {
             let theirs = null;
             try { theirs = new Uint8Array(File.readAllBytes(this.path)); } catch (e) { theirs = null; }
             this.compare('the saved queue', Array.from(bytes).join(','), theirs ? Array.from(theirs).join(',') : '');
