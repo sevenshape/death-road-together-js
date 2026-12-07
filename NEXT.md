@@ -438,6 +438,29 @@ first redefined in JS after dr_rare_init and compared with the DLL's answers):
   the run, the guest draws the host's world, no errors. Left: slot 4 (part 2b: the maker's picker label, opening
   the grid with the parts on offer; kind >= 0's paths in the cells: the green current value, the part set,
   the maker refreshed, fitted / scaled names).
+- 45, cheats part 2b-1 (done): slot 4 (0x42bbf0, the character maker's picker label; the DLL's +0x7d60) in
+  `frida/src/modules/rare-rewards.js` (the rare-rewards feature's switch: its jump table +0x4b018 by the
+  field b +0x110): event 2 answers 1; event 7 draws the value's name (the DLL's +0x18b00; its tables
+  generated into `frida/src/modules/picker-names.js`: plain names by body and kind, "NO ..." for 0, a rare's
+  "<OWNER>'S <look>" upper-cased), a rare gold-tinted, the main-menu feature's fitted text or scaled to 1.8 x
+  the label, the cosmetics QA bit; event 3 opens the grid (grid-screen.js's while it runs live, else the
+  DLL's) on the kind's title with the arrow's plain values and each collected rare offering the kind, each
+  with its sprite cell (the PICK table) and the face-sharing hover text (the DLL's +0x12af0). The names
+  overflowing the cells is the DLL's own look (its screenshots). grid-screen.js: its drive leaves the
+  picker's grids alone, the hover check waits after any pointer move, A/B measures a name's width at the
+  DLL's call and keeps the character as the preview saw it. A/B (DRTC_TEST_RARE_REWARDS=2 with
+  DRTC_TEST_GRID=1; the drive clicks the picker labels and picks a cell): rare-rewards 824641 checks,
+  grid-screen 576285, 0 mismatches; kinds 0-6 opened, the cell's part set and scaled names ran.
+  `node tests/rare-rewards.test.js`: 485 checks. Not yet (part 2b-2): a click on the label doesn't come
+  through slot 4: the DLL's slot 15 filter routes it (+0x160a0 press / release, +0x17000 long press;
+  state +0x14be88 - +0x14bea0; fastcall ecx = the event, edx = GetTickCount) to its own +0x7d60, so live
+  the DLL's grid still opens. Found for it: a left press on a valid picker label (screens 0x4d1280 /
+  0x4d1270, [0xa11644] = 0) is remembered (widget, screen, widget generation [0x6ca2e8], time) and the
+  original gets event 1; the release on the same one: >= 350 ms the original's event 2 (HAIR's keeps the
+  HAT), else +0x7d60(w, 3); a move off it, another screen or generation, or window events 7 / 11 / 13 forget
+  it. The filter's [+0x14a738] hook before it is dr_online_key (ours answers 0). The DLL's own QA flow
+  (+0x1b47c - +0x1b65a) feeds made-up events into +0x160a0 too. Plan: replace +0x160a0 (Interceptor.replace,
+  fastcall) with ours keeping its state where the DLL keeps it; A/B with long presses and moves in the drive.
 
 **2026-12-04: Frida host, step 1 (`frida/`, see frida/README.md).** JavaScript now drives dr_online.dll
 instead of the feature pack's closed bridge: new exports `drt_claim_host/start/tick/key/stop/status`;

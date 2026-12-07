@@ -27,7 +27,20 @@
 //      over the unit [0x4d14ac], less 1, at its centre; the draw state 0x4d10c0 put back)
 //   21 (0x4341a0, a record's description +0x28, a, b, c): a rare's description built from its collection
 //      entry (recruit.js's rareDesc, the DLL's +0x12f80) instead
-// Left to the DLL: 4 (the picker: with the grid screen, the cheats step) and 0 (also cheats).
+//   4  (0x42bbf0, b, event: the maker's picker label; its field b +0x110, a part of a character in 0x428bd0's
+//      table, else the original): event 2: 1. Event 7: the value's name (the DLL's +0x18b00, picker-names.js's
+//      tables: a plain value's by the character's body and the kind, "NO HAIR" .. for 0 of HAIR / HAT / SHADES
+//      / BEARD; a rare's "<OWNER>'S <its look>", upper-cased) drawn: a rare gold-tinted (0x409e40); the
+//      main-menu feature's fitted text (0x474a80, the byte it reads set around it), else scaled down to
+//      1.8 x the label's width (0x4039f0's) and drawn (0x474b80); the draw state put back; a rare: the
+//      cosmetics QA bit (+0x14fc68, 1 << kind). Event 3: the grid screen (grid-screen.js's while it runs it,
+//      else the DLL's) opened on the kind's title, the current value marked: the plain values (the arrow's
+//      count, the widget before this one's +0xfc) and then each collected rare offering the kind (gold; the
+//      hover text says when it shares the face's sprite), each with its sprite cell (see PICK). Others: the
+//      original. (Not yet ported: the label's press / release routing, the DLL's +0x160a0 / +0x17000 in its
+//      slot 15 filter, which calls its own +0x7d60 directly; so a click on the label still opens the DLL's
+//      grid, also while this runs live.)
+// Slot 0 (also this feature's) is cheats.js's.
 // The QA bits the DLL's own cosmetics test reads (its per-frame handler) are written into the DLL while it is
 // there.
 // Test switch DRTC_TEST_RARE_REWARDS: 1 = A/B (the DLL's handlers run; this runs beside them on a shadow and
@@ -37,25 +50,50 @@
 const log = require('../log');
 const { afterRareInit } = require('../rare-init');
 const RC = require('./rare-collection');
+const PN = require('./picker-names');
+const GS = require('./grid-screen');
 const win = () => require('../win32');
 
 const IMAGE = 0x2e0, ENTRY = 0x560, BASE = 0x4000, SAVE = 0x94, SAVE_N = 0x44;
 const PARTS = [0xbe, 0xc6, 0xc8, 0xca, 0xc4, 0xc0, 0xc2];
-const SLOTS = [1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 21, 24, 25];
-const BUTTONS = [1, 2, 3, 9, 10, 11];
+const SLOTS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 21, 24, 25];
+const BUTTONS = [1, 2, 3, 4, 9, 10, 11];
 // the game's
 const A = { charAt: 0x428bd0, current: 0x71e248, spritesLarge: 0x86ca3c, largeRow: 0x86c8b0, spritesSmall: 0x86c96c,
     button: 0x47acf0, traits: 0x871524, unit: 0x4d14ac, drawState: 0x4d10c0, translate: 0x409ca0, rotate: 0x409c60, scale: 0x409ce0,
-    colour: 0x409d20, frame: 0x447e10 };
+    colour: 0x409d20, frame: 0x447e10, tint: 0x409e40, textWidth: 0x4039f0, text: 0x474b80, textFit: 0x474a80, font: 0xa3fb04, open: 0x48ae20,
+    picker: 0x42bbf0 };
 // the DLL's (stock-runtime build)
-const DLL = { handlers: { 1: 0x7d00, 2: 0x7d20, 3: 0x7d40, 5: 0x8640, 6: 0x8890, 7: 0x8a40, 8: 0x8aa0, 9: 0x8b40, 10: 0x8d20, 11: 0x8d40, 12: 0x8d60,
+const DLL = { handlers: { 1: 0x7d00, 2: 0x7d20, 3: 0x7d40, 4: 0x7d60, 5: 0x8640, 6: 0x8890, 7: 0x8a40, 8: 0x8aa0, 9: 0x8b40, 10: 0x8d20, 11: 0x8d40, 12: 0x8d60,
     21: 0xfd90, 24: 0xffe0, 25: 0x10150 }, table: 0x4bf70,
-    cur: 0x14fc6c, h1: 0x14fc70, h2: 0x14fc74, qaStep: 0x14fc64, qaBits: 0x14fc78, qaFlag: 0x152cd4, entries: 0x620b4, count: 0x620b0 };
+    cur: 0x14fc6c, h1: 0x14fc70, h2: 0x14fc74, qaStep: 0x14fc64, qaBits: 0x14fc78, qaPick: 0x14fc68, qaFlag: 0x152cd4, entries: 0x620b4, count: 0x620b0 };
 // a part's kind by its field (the DLL's +0x5b6f0), and each kind's field (+0x4c194)
 const KIND_OF = { 0xbe: 0, 0xc0: 5, 0xc2: 6, 0xc4: 4, 0xc6: 1, 0xc8: 2, 0xca: 3 };
 const FIELD_OF = [0xbe, 0xc6, 0xc8, 0xca, 0xc4, 0xc0, 0xc2];
 // the marker's colour (floats as the DLL pushes them)
 const GOLD = [1, Math.fround(0.73), Math.fround(0.18), 1];
+// slot 4: a rare's label tint; the switch on its kind (the DLL's jump table at +0x4b018, by the field). The
+// sprite cells: a plain value v's (step: HEAD 2v; from0: 2v - 2 (and value 0's 0); else 20v + off + 5 (the
+// character's +0xbc & 3)); a rare's: a body part's (body) (7 look + row) of the body's sheet, else (shares: the
+// face's) 7 * 32 look - 2 of it, else its own part value's (HEAD 2v, else 2v - 2: 64 v (- 64)); face: a
+// rare's hover text says whether it shares the face's sprite
+const TINT = [1, Math.fround(0.76), Math.fround(0.23)];
+const PICK = [
+    { step: 1, from0: 1, body: 0, off: 0, face: 0, row: -7 }, // HEAD
+    { step: 0, from0: 1, body: 0, off: 0, face: 1, row: -7 }, // HAIR
+    { step: 0, from0: 1, body: 0, off: 0, face: 1, row: -7 }, // HAT
+    { step: 0, from0: 1, body: 0, off: 0, face: 1, row: -7 }, // SHADES
+    { step: 0, from0: 1, body: 0, off: 0, face: 1, row: -7 }, // BEARD
+    { step: 0, from0: 0, body: 1, off: 3, face: 0, row: -4 }, // TOP
+    { step: 0, from0: 0, body: 1, off: 0, face: 0, row: -7 }, // BOTTOMS
+];
+const OWNER = 0x2e0, NAME_N = 0x60, HOVER_N = 0x100;
+// (x / 32 as the DLL's idiv by a shift: towards 0)
+const div32 = x => { x |= 0; return (x < 0 ? (x + 31) | 0 : x) >> 5; };
+// toupper in the C locale
+const upper = b => b.map(c => (c >= 0x61 && c <= 0x7a ? c - 0x20 : c));
+const cbytes = (b, o, n) => { let k = o; while (k < o + n && k < b.length && b[k]) k++; return b.slice(o, k); };
+const cat = (...parts) => { const out = new Uint8Array(parts.reduce((s, x) => s + x.length, 0)); let k = 0; for (const x of parts) { out.set(x, k); k += x.length; } return out; };
 
 const u16 = (b, o) => b[o] | (b[o + 1] << 8);
 // what a special may be used for (the DLL's +0x4c1b0, a byte per special for small / large bodies): bit 0 a
@@ -236,6 +274,136 @@ class RewardLogic {
         return e.orig(21, [!rec ? e.empty() : s === null ? text : e.text(s), a, b, c]);
     }
     // before the original (which the thunk then jumps to with its arguments untouched)
+    // ---- 4: the maker's picker label (0x42bbf0, b, event): its field b +0x110 ----
+    // does a small body's special share the face's sprite for this kind (the DLL's +0x12af0)
+    shares(t, at, kind) {
+        const v = (u16(t, at + 0xd4) & 0x3fff) || u16(t, at + 0xd2), large = u16(t, at + 0xd0) !== 0;
+        if (v > 0xa7 || !(partBits(v, large) & 1)) return false;
+        if (!kind) return true;
+        if (large) return false;
+        const k = (v + 0x7f) & 0xff;
+        return (k <= 0xfc ? PN.FACES[k] || 0 : 0) === kind;
+    }
+    // a value's name for a kind, upper-cased (the DLL's +0x18b00): a plain one's by the character's body; a
+    // rare's "<owner>'s <its look>"
+    nameOf(v, kind, ch) {
+        const e = this.env, title = PN.TITLES[kind];
+        const plain = (large, x) => (x > 0x5f ? title : PN.NAMES[large][kind][x] || title);
+        const one = kind >= 1 && kind <= 4;
+        let s;
+        if (isRare(v, e.count())) {
+            const t = e.table(), at = (v - BASE) * ENTRY;
+            let what;
+            if (kind <= 4 && !this.shares(t, at, kind)) {
+                let x = u16(t, at + FIELD_OF[kind]);
+                if (one) { if (!x) what = PN.NONE[kind]; else x--; }
+                if (what === undefined) what = plain(u16(t, at + 0x94) ? 1 : 0, x);
+            } else {
+                const j = kind >= 5 ? kind - 4 : 0, x = (u16(t, at + (j ? 0xd6 : 0xd4)) & 0x3fff) || u16(t, at + 0xd2);
+                what = x >= 0xa8 ? title : PN.SPECIALS[u16(t, at + 0xd0) ? 1 : 0][j][x] || title;
+            }
+            s = cat(cbytes(t, at + OWNER, ENTRY - OWNER), GS.bytesOf(`'s ${what}`));
+        } else {
+            let x = v, what;
+            if (one) { if (!x) what = PN.NONE[kind]; else x--; }
+            if (what === undefined) what = plain(ch && e.r16(ch + 0x94) ? 1 : 0, x);
+            s = GS.bytesOf(what);
+        }
+        return upper(s.subarray(0, NAME_N - 1));
+    }
+    slot4(b, event) {
+        const e = this.env, field = e.r32(b + 0x110), first = e.charAt(0) >>> 0;
+        const off = (field - first) >>> 0, k = off % IMAGE;
+        if (!field || off > 0x2dfff || KIND_OF[k] === undefined) { this.path('4 not a part'); return e.orig(4, [b, event]); }
+        const kind = KIND_OF[k];
+        if (event === 2) { this.path('4 2'); return 1; }
+        if (event === 7) return this.pickerLabel(b, field, kind, (first + off - k) >>> 0);
+        if (event !== 3) { this.path('4 other'); return e.orig(4, [b, event]); }
+        return this.pickerOpen(b, field, kind);
+    }
+    pickerLabel(b, field, kind, ch) {
+        const e = this.env, v = e.r16(field), name = this.nameOf(v, kind, ch), saved = e.read(A.drawState, 0x60);
+        const rare = isRare(v, e.count()), align = e.r8(b + 0xc1);
+        if (rare) e.call('tint', TINT);
+        if (e.fitText()) {
+            this.path(`4 draw fitted${rare ? ', rare' : ''}`);
+            const flag = e.fitFlag();
+            e.w8(flag, 1);
+            e.call('textFit', [name, align, 1, A.font]);
+            e.w8(flag, 0);
+        } else {
+            const lim = e.f32(b + 0x28) * 1.8, cur = e.f64(A.drawState + 0x18);
+            e.call('scale', [cur]);
+            const w = e.call('textWidth', [A.font, name]);
+            const fits = !(lim > 0 && w > lim);
+            if (!fits) e.call('scale', [cur * lim / w]);
+            this.path(`4 draw${fits ? '' : ' scaled'}${rare ? ', rare' : ''}`);
+            e.call('text', [name, align]);
+        }
+        e.write(A.drawState, saved);
+        if (e.qaStep() && rare) e.qaPick(1 << kind);
+        return 1;
+    }
+    // the grid screen (grid-screen.js's, or the DLL's) opened on the values the field may take
+    pickerOpen(b, field, kind) {
+        const e = this.env, g = e.grid(), L = g.L, K = PICK[kind], root = e.r32(A.spritesLarge);
+        e.write(L.title, GS.fit(GS.bytesOf(PN.TITLES[kind]), 0x50));
+        e.w32(L.top, 0); e.w32(L.count, 0); e.w32(L.hovered, -1); e.w32(L.current, -1); e.w32(L.kind, kind);
+        const cur = e.r32(A.current);
+        e.w32(L.ch, cur);
+        e.w32(L.current, e.r16(field));
+        const add = (id, sprite, name, rare, hover) => {
+            const n = e.r32(L.count) | 0;
+            if (n > GS.MAX - 1) return;
+            e.w32(L.count, n + 1);
+            const x = new Uint8Array(GS.ENTRY);
+            x.set(GS.fit(name, NAME_N));
+            if (rare) x.set(GS.fit(hover, HOVER_N), GS.G.hover);
+            const put = (o, v) => { for (let k = 0; k < 4; k++) x[o + k] = (v >>> (8 * k)) & 0xff; };
+            put(GS.G.id, id); put(GS.G.sprite, sprite); if (rare) put(GS.G.gold, 1);
+            e.write(L.entries + n * GS.ENTRY, x);
+        };
+        // a cell of a sprite table (a game word holding a sheet's first cell)
+        const cell = (table, c) => (table ? div32(((c << 5) + e.r32(table) - root) | 0) : 0);
+        const ch = e.charAt(cur);
+        // the plain values: the arrow's (the widget before this one) count, when there is one before it
+        if (((b - 0x6ca300) | 0) > 0x14f) {
+            const n = e.r32(b - 0x54) | 0;
+            if (n > 0) {
+                const large = ch && e.r16(ch + 0x94) ? 1 : 0, table = PN.SPRITES[large * 7 + kind], five = ((ch ? e.r16(ch + 0xbc) : 0) & 3) * 5;
+                const one = kind >= 1 && kind <= 4;
+                add(0, one ? 0 : cell(table, K.from0 ? K.step * 2 - 2 : five + K.off), this.nameOf(0, kind, ch), false);
+                for (let v = 1; v < n; v++) add(v, cell(table, K.step ? 2 * v : K.from0 ? 2 * v - 2 : 20 * v + K.off + five), this.nameOf(v, kind, ch), false);
+                this.path(`4 open ${kind}: plain`);
+            }
+        }
+        const nr = e.count(), t = e.table();
+        let rares = 0;
+        for (let i = 0; i < nr; i++) {
+            if (!this.offers(i, kind)) continue;
+            rares++;
+            const id = BASE + i, at = i * ENTRY, name = this.nameOf(id, kind, ch);
+            const face = K.from0 && K.face;
+            const hover = face && this.shares(t, at, kind) ? GS.bytesOf(PN.FACE_TEXT) : new Uint8Array(0);
+            let sprite;
+            if (!face && K.body) {
+                const v = (u16(t, at + 0xd6) & 0x3fff) || u16(t, at + 0xd2);
+                sprite = div32((((v * 7 + K.row) << 5) + this.sprites(u16(t, at + 0xd0) !== 0) - root) | 0);
+            } else if (this.shares(t, at, kind)) {
+                const v = (u16(t, at + 0xd4) & 0x3fff) || u16(t, at + 0xd2);
+                sprite = div32((v * 0xe0 + this.sprites(u16(t, at + 0xd0) !== 0) - root - 0x40) | 0);
+            } else {
+                const v = u16(t, at + FIELD_OF[kind]), table = PN.SPRITES[(u16(t, at + 0x94) ? 1 : 0) * 7 + kind];
+                sprite = table && (kind === 0 || v) ? div32(((K.step ? v << 6 : (v << 6) - 0x40) + e.r32(table) - root) | 0) : 0;
+            }
+            add(id, sprite, name, true, hover);
+        }
+        if (rares) this.path(`4 open ${kind}: rares`);
+        if (!(((b - 0x6ca300) | 0) > 0x14f)) this.path('4 open: no arrow');
+        e.w32(L.shown, 1);
+        e.call('open', [g.builder]);
+        return 1;
+    }
     slot25() {
         const e = this.env, n = e.count();
         for (let i = 0; i < n; i++) e.register(i);
@@ -254,8 +422,15 @@ class RareRewards {
         const g = (a, r, args) => new NativeFunction(ptr(a), r, args, 'mscdecl');
         const button = g(A.button, 'int', ['uint32', 'int']), translate = g(A.translate, 'void', ['double', 'double']), rotate = g(A.rotate, 'void', ['double']),
             scale = g(A.scale, 'void', ['double']), colour = g(A.colour, 'void', ['float', 'float', 'float', 'float']), frame = g(A.frame, 'void', ['float', 'float']);
+        const tint = g(A.tint, 'void', ['float', 'float', 'float']), textWidth = g(A.textWidth, 'double', ['pointer', 'pointer']),
+            text = g(A.text, 'void', ['pointer', 'int']), textFit = g(A.textFit, 'void', ['pointer', 'int', 'int', 'pointer']), open = g(A.open, 'void', ['pointer']);
+        // (slot 4's names: the DLL's are on its stack, read only during the call)
+        this.nameBuf = Memory.alloc(0x110);
+        const str = b => { this.nameBuf.writeByteArray(Array.from(b.subarray(0, 0x10f)).concat([0])); return this.nameBuf; };
         const callbacks = new Map();
-        this.game = { button, translate, rotate, scale, colour, frame,
+        this.game = { button, translate, rotate, scale, colour, frame, tint,
+            textWidth: (font, b) => textWidth(ptr(font), str(b)), text: (b, align) => text(str(b), align),
+            textFit: (b, align, x, font) => textFit(str(b), align, x, ptr(font)), open: fn => open(ptr(fn)),
             callback: (fn, field, x) => { if (!callbacks.has(fn)) callbacks.set(fn, g(fn, 'void', ['uint32', 'uint32'])); callbacks.get(fn)(field, x); } };
         this.textBuf = Memory.alloc(0x960); this.emptyText = Memory.alloc(4);
         this.watchInit();
@@ -266,14 +441,31 @@ class RareRewards {
     fail(what, e) { if (this.failed) return; this.failed = true; log.error(`rare rewards ${what} failed`, e); }
     get collection() { return this.core.modules && this.core.modules.RareCollection; }
     get recruit() { return this.core.modules && this.core.modules.Recruit; }
+    get grids() { return this.core.modules && this.core.modules.GridScreen; }
+    // slot 4's grid: grid-screen.js's while it runs the screen, else the DLL's (its state and builder)
+    gridTarget(dllOnly) {
+        const gs = this.grids;
+        if (!dllOnly && gs && gs.live && gs.L && gs.cbs) return { L: gs.L, builder: gs.cbs.build.toUInt32() };
+        const b = this.dll.base;
+        return { L: Object.fromEntries(GS.LAYOUT_KEYS.map(k => [k, b.add(GS.DLL[k]).toUInt32()])), builder: b.add(GS.DLL.handlers.build).toUInt32() };
+    }
+    // (the main-menu feature's fitted text: its switch, a DLL of version 6 or later; the byte its text code reads)
+    fitText() { const d = this.dll; return !!d && d.version >= 6 && (d.flags.readU32() & 1) !== 0; }
+    fitFlag() {
+        if (this.dll) return this.dll.base.add(GS.DLL.fitFlag).toUInt32();
+        const gs = this.grids;
+        return gs && gs.ownFlag ? gs.ownFlag.toUInt32() : 0;
+    }
 
     liveEnv() {
         const P = a => ptr(a >>> 0), self = this;
         return {
-            r8: a => P(a).readU8(), r16: a => P(a).readU16(), r32: a => P(a).readU32(),
-            w16: (a, v) => P(a).writeU16(v), w32: (a, v) => P(a).writeU32(v >>> 0),
+            r8: a => P(a).readU8(), r16: a => P(a).readU16(), r32: a => P(a).readU32(), f64: a => P(a).readDouble(),
+            w8: (a, v) => P(a).writeU8(v), w16: (a, v) => P(a).writeU16(v), w32: (a, v) => P(a).writeU32(v >>> 0),
             read: (a, n) => new Uint8Array(P(a).readByteArray(n)), write: (a, b) => P(a).writeByteArray(b),
             charAt: i => self.charAt(i), orig: (slot, args) => self.orig[slot](...args),
+            grid: () => self.gridTarget(false), fitText: () => self.fitText(), fitFlag: () => self.fitFlag(),
+            qaPick: bits => { if (self.dll) { const q = self.dll.base.add(DLL.qaPick); q.writeU32(q.readU32() | bits); } },
             table: () => self.collection.table, count: () => self.collection.rareCount(),
             // the DLL's cosmetics test (its per-frame handler) reads these; nothing without it
             qaStep: () => (self.dll ? self.dll.base.add(DLL.qaStep).readU32() : 0),
@@ -299,7 +491,7 @@ class RareRewards {
         const p = this.initArg, version = p.readU32();
         if (version < 7) { log.warn(`rare rewards: dr_rare_init's struct is version ${version}; the DLL keeps its handlers`); return; }
         const originals = p.add(0x14).readPointer(), dispatch = p.add(0x18).readPointer(), flags = p.add(0x24).readPointer();
-        this.dll = { base: m.base, flags };
+        this.dll = { base: m.base, flags, version };
         if (!(flags.readU32() & 2)) { if (this.boots === 1) log.info('rare rewards: feature off (no rare-rewards.df)'); return; }
         if (!this.collection) { log.warn('rare rewards: no rare collection module; the DLL keeps its handlers'); return; }
         for (const i of SLOTS) {
@@ -327,11 +519,11 @@ class RareRewards {
         for (const i of SLOTS) this.cells.add(4 * i).writePointer(this.originalAt[i]);
         this.code = Memory.alloc(Process.pageSize);
         const button = ['int', ['uint32', 'int']];
-        const sig = { 1: button, 2: button, 3: button, 9: button, 10: button, 11: button, 21: ['uint32', ['uint32', 'uint32', 'uint32', 'uint32']],
+        const sig = { 1: button, 2: button, 3: button, 4: button, 9: button, 10: button, 11: button, 21: ['uint32', ['uint32', 'uint32', 'uint32', 'uint32']],
             6: ['uint32', ['uint32', 'uint32', 'uint32']], 7: ['uint32', ['uint32', 'uint32']], 8: ['uint32', ['uint32', 'uint32']],
             12: ['uint32', ['uint32', 'uint32', 'uint32', 'uint32']], 24: ['void', ['uint32', 'uint32', 'uint32', 'uint32', 'uint32']] };
         this.sig = sig;
-        const PLAIN = [1, 2, 3, 6, 7, 8, 9, 10, 11, 12, 21, 24];
+        const PLAIN = [1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 21, 24];
         this.orig = Object.fromEntries(PLAIN.map(i => [i, new NativeFunction(this.originalAt[i], ...sig[i], 'mscdecl')]));
         this.logic = new RewardLogic(this.liveEnv());
         const L = this.logic, guard = (i, body) => new NativeCallback((...a) => {
@@ -341,6 +533,7 @@ class RareRewards {
             6: guard(6, (a, ch, c) => { this.note(ch); return L.slot6(a, ch, c); }), 7: guard(7, (a, ch) => { this.note(ch); return L.slot7(a, ch); }), 8: guard(8, (ch, x) => L.slot8(ch, x)),
             12: guard(12, (ch, b, c, d) => L.slot12(ch, b, c, d)), 24: guard(24, (a, b, c, d, e) => L.slot24(a, b, c, d, e)),
             1: guard(1, (b, ev) => L.slot1(b, ev)), 2: guard(2, (b, ev) => L.slot2(b, ev)), 3: guard(3, (b, ev) => L.slot3(b, ev)),
+            4: guard(4, (b, ev) => L.slot4(b, ev)),
             9: guard(9, (b, ev) => L.slot9(b, ev)), 10: guard(10, (b, ev) => L.slot10(b, ev)), 11: guard(11, (b, ev) => L.slot11(b, ev)),
             21: guard(21, (t, a, b, c) => L.slot21(t, a, b, c)),
             // 5 takes its index in eax; 25 passes its arguments through
@@ -381,9 +574,11 @@ class RareRewards {
         // the DLL's own calls of the game (not the originals' calls of them), into the innermost frame
         const watch = (name, read) => Interceptor.attach(ptr(A[name]), { onEnter() {
             const fr = self.stack[self.stack.length - 1];
-            if (!fr || !self.fromDll(this.returnAddress)) return;
+            if (!fr || fr.opened || !self.fromDll(this.returnAddress)) return;
             try {
                 fr.dllCalls.push(`${name}(${read(this.context.esp)})`);
+                // (slot 4's grid as the DLL opens it: before its builder runs, whose calls (inside) aren't slot 4's)
+                if (name === 'open' && fr.i === 4) { self.compareGrid(fr); fr.opened = true; }
                 // the field as the DLL's step left it (the game's callback after it may change it again)
                 if (name === 'button' && fr.field && fr.fieldStepped === undefined) fr.fieldStepped = ptr(fr.field).readU16();
             } catch (e) { self.fail('A/B game calls', e); }
@@ -395,6 +590,12 @@ class RareRewards {
         watch('scale', sp => `${at(sp, 0).readDouble()}`);
         watch('colour', sp => [0, 1, 2, 3].map(k => at(sp, k).readFloat()).join());
         watch('frame', sp => `${at(sp, 0).readFloat()},${at(sp, 1).readFloat()}`);
+        const cs = p => { const b = []; for (let k = 0; k < 0x100; k++) { const x = p.add(k).readU8(); if (!x) break; b.push(x); } return GS.latin(b); };
+        watch('tint', sp => [0, 1, 2].map(k => at(sp, k).readFloat()).join());
+        watch('textWidth', sp => `${at(sp, 0).readU32()},${cs(at(sp, 1).readPointer())}`);
+        watch('text', sp => `${cs(at(sp, 0).readPointer())},${at(sp, 1).readS32()}`);
+        watch('textFit', sp => `${cs(at(sp, 0).readPointer())},${at(sp, 1).readS32()},${at(sp, 2).readS32()},${at(sp, 3).readU32()}`);
+        watch('open', sp => `${at(sp, 0).readU32()}`);
         this.watchedCallbacks = new Set();
         for (const i of SLOTS) {
             if (i !== 24) {
@@ -430,11 +631,16 @@ class RareRewards {
         const put = (a, v, n) => { const b = new Uint8Array(n); for (let k = 0; k < n; k++) { b[k] = v & 0xff; v = Math.floor(v / 256); } write(a, b); };
         fr.over = over;
         return Object.assign({}, live, {
-            read, write, r8: a => le(a, 1), r16: a => le(a, 2), r32: a => le(a, 4), w16: (a, v) => put(a, v & 0xffff, 2), w32: (a, v) => put(a, v >>> 0, 4),
+            read, write, r8: a => le(a, 1), r16: a => le(a, 2), r32: a => le(a, 4), w8: (a, v) => put(a, v & 0xff, 1), w16: (a, v) => put(a, v & 0xffff, 2), w32: (a, v) => put(a, v >>> 0, 4),
+            // (beside the DLL: its grid; the text's width measured)
+            grid: () => this.gridTarget(true), qaPick: bits => { fr.qaPick |= bits; },
             orig: (slot, args) => { fr.ours = { args: args.map(v => v >>> 0), seen: fr.ch ? read(fr.ch + SAVE, SAVE_N) : null, s: Object.assign({}, this.logic.s) }; fr.called = true; return 0; },
             qaFlag: () => { fr.qa = true; },
             register: i => { fr.registered.push(i); },
-            call: (name, args) => { fr.ourCalls.push(`${name}(${args.map(v => (name === 'button' ? v | 0 : name === 'callback' ? v >>> 0 : v)).join()})`); return 0; },
+            call: (name, args) => {
+                fr.ourCalls.push(`${name}(${args.map(v => (v instanceof Uint8Array ? GS.latin(v) : name === 'button' ? v | 0 : name === 'callback' ? v >>> 0 : v)).join()})`);
+                return name === 'textWidth' ? this.game.textWidth(...args) : 0;
+            },
             text: str => { fr.ourText = str; return 0x7fff0000; },
             empty: () => { fr.ourText = ''; return 0x7fff0004; },
             qaBits: bits => { fr.qaBits |= bits; },
@@ -442,7 +648,7 @@ class RareRewards {
     }
     before(i, a, ctx) {
         const args = [0, 1, 2, 3, 4].map(k => a[k].toUInt32());
-        const fr = { i, args, called: false, afterWrites: new Map(), registered: [], ours: null, dll: null, left: null, qa: false, ourCalls: [], dllCalls: [], qaBits: 0 };
+        const fr = { i, args, called: false, afterWrites: new Map(), registered: [], ours: null, dll: null, left: null, qa: false, ourCalls: [], dllCalls: [], qaBits: 0, qaPick: 0 };
         if (BUTTONS.includes(i)) { fr.field = i <= 3 ? ptr(args[0]).add(0xe8).readU32() : 0; if (fr.field) fr.fieldWas = new Uint8Array(ptr(fr.field).readByteArray(2)); if (i <= 3) this.watchCallback(ptr(args[0]).add(0xf8).readU32()); fr.qaBefore = this.dll.base.add(DLL.qaBits).readU32(); }
         const L = this.logic, liveEnv = L.env, env = this.shadowEnv(fr);
         this.syncFromDll();
@@ -505,6 +711,7 @@ class RareRewards {
                 this.check(`slot ${i}: the field after`, b[0] | (b[1] << 8), theirs);
             }
             if (fr.qaBits) this.check(`slot ${i}: the QA bits set`, fr.qaBits, this.dll.base.add(DLL.qaBits).readU32() & fr.qaBits);
+            if (fr.qaPick) this.check('slot 4: the QA bits set', fr.qaPick, this.dll.base.add(DLL.qaPick).readU32() & fr.qaPick);
         }
         this.check(`slot ${i}: the original called`, !!fr.ours, !!fr.dll);
         if (fr.ours && fr.dll) {
@@ -532,6 +739,17 @@ class RareRewards {
         }
         this.syncFromDll();
     }
+    // slot 4: the grid state ours wrote, against the DLL's as it calls its builder
+    compareGrid(fr) {
+        const b = this.dll.base, lo = b.add(GS.DLL.entries).toUInt32(), hi = b.add(GS.DLL.cells).toUInt32();
+        let n = 0, first = '';
+        for (const [a, v] of fr.over) {
+            if (a < lo || a >= hi) continue;
+            const x = ptr(a).readU8();
+            if (x !== v && !n++) first = `, first +0x${(a - b.toUInt32()).toString(16)}: ours ${v}, the DLL's ${x}`;
+        }
+        this.check('slot 4: the grid as it opens', n ? `${n} bytes differ${first}` : 'the same', 'the same');
+    }
     // bytes as ours left them: what was there, with ours's writes over it
     view(fr, a, was) { const b = was.slice(); for (let k = 0; k < b.length; k++) { const v = fr.over.get((a + k) >>> 0); if (v !== undefined) b[k] = v; } return b; }
     // the perk and trait lists (counts, then the records up to the count)
@@ -549,7 +767,8 @@ class RareRewards {
     // collected rares' parts (a different mix every 3 s), and the current character a rare's perk and trait; in
     // the character maker the pointer clicks (SDL events, so the game's own input runs the handlers: calls from
     // here would pass Interceptor's hooks by) Random (0x42c780), the arrows (0x42b6a0 / 0x42b720), the label
-    // (0x42b7b0), the HEAD / BODY tabs (0x42b640) by turns; from step 16 PERK (0x42b9e0), then its list's next
+    // (0x42b7b0), the picker labels (0x42bbf0: the grid screen, where a cell is then picked), the HEAD / BODY tabs
+    // (0x42b640) by turns; from step 32 PERK (0x42b9e0), then its list's next
     // page (0x488f20, +4 = 1) until a rare's entry (0x489120) shows, which is clicked (its description: 21)
     drive() {
         const c = this.collection;
@@ -573,12 +792,12 @@ class RareRewards {
             i++;
         }
         const cur = ptr(this.charAt(ptr(A.current).readS32()));
-        if (!cur.isNull() && step < 16) {
+        if (!cur.isNull() && step < 32) {
             const e = (step % n) * ENTRY, put = (o, from) => { const b = c.table.slice(e + from, e + from + 0x28); b[0x27] = 0; cur.add(o).writeByteArray(b); };
             if (step % 4) put(0x44, 0x310); else cur.add(0x44).writeUtf8String('Mechanic');
             if (step % 4 !== 1) put(0x6c, 0x338);
         }
-        if (step % 10 === 0) log.info(`rare rewards: drive step ${step} (${this.clicks || 0} clicks); ${this.abText()}`);
+        if (step % 10 === 0) log.info(`rare rewards: drive step ${step} (${this.clicks || 0} clicks, ${this.picks || 0} grid picks); ${this.abText()}`);
         const count = Math.min(ptr(0x6ca2e0).readS32(), 300), widgets = [];
         for (let k = 0; k < count; k++) { const w = ptr(0x6ca300 + k * 0x150); if (!w.add(0xbd).readU8() && w.add(0xe4).readU32()) widgets.push(w); }
         const all = h => widgets.filter(w => w.add(0xe4).readU32() === h);
@@ -594,12 +813,27 @@ class RareRewards {
             }) || null;
         };
         let w = null;
-        if (step < 16) {
-            const pick = [0x42c780, 0x42b6a0, 0x42b720, 0x42b7b0, 0x42b640][step % 5], ws = all(pick);
-            w = ws.length ? ws[step % ws.length] : null;
-        } else if (step === 16) w = all(0x42b9e0)[0] || null;
+        const grid = this.gridShown();
+        if (grid) {
+            // the picker's grid: a cell (by turns the last shown, where the rares are, and another)
+            const cells = all(grid.cell);
+            w = cells.length ? cells[step % 2 ? cells.length - 1 : (step * 7) % cells.length] : null;
+            this.picks = (this.picks || 0) + 1;
+        } else if (step < 32) {
+            // (a picker's click is followed by a pick: the tabs (by turns BODY, HEAD) after a step of their own)
+            const pick = [0x42c780, A.picker, 0x42b6a0, A.picker, 0x42b720, 0x42b7b0, 0x42b640, A.picker][step % 8], ws = all(pick);
+            const k = pick === 0x42b640 ? (step >> 3) + 1 : step;
+            w = ws.length ? ws[k % ws.length] : null;
+        } else if (step === 32) w = all(0x42b9e0)[0] || null;
         else if (!this.descOpened) { w = rareEntry(); if (w) this.descOpened = true; else w = all(0x488f20).find(x => x.add(4).readS32() === 1) || null; }
         if (w) { this.pointTo(w); this.clicks = (this.clicks || 0) + 1; }
+    }
+    // the picker's grid screen while it is up (not a grid of the words): its cells' handler
+    gridShown() {
+        const gs = this.grids, up = L => ptr(L.shown).readS32() && ptr(L.kind).readS32() >= 0;
+        if (gs && gs.live && gs.L && up(gs.L)) return { cell: gs.cbs.cell.toUInt32() };
+        if (this.dll && up(this.gridTarget(true).L)) return { cell: this.dll.base.add(GS.DLL.handlers.cell).toUInt32() };
+        return null;
     }
     pointTo(w) {
         if (!this.sdl) {

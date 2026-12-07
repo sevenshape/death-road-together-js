@@ -333,4 +333,177 @@ function widget(t, { field, plain = 0, cb = 0, x = 0, cx = 0, idx = 0 } = {}) {
     check(t.calls[0].args.join() === '224,1,2,3' && t.L.paths['21 no record'] === 1, 'slot 21: no record: an empty text');
 }
 
+// slot 4: the maker's picker label (its names, its label drawn, the grid opened)
+{
+    const PN = require('../frida/src/modules/picker-names');
+    const GS = require('../frida/src/modules/grid-screen');
+    const latin = b => Array.from(b, c => String.fromCharCode(c)).join('');
+    const up = x => x.toUpperCase();
+    const B4 = 0x6ca300 + 3 * 0x150; // a picker label, an arrow before it
+    const GL = { entries: 0x800000, title: 0x8f0000, page: 0x8f0050, count: 0x8f0078, top: 0x8f007c, hovered: 0x8f0080, shown: 0x8f0084,
+        current: 0x8f0088, kind: 0x8f008c, ch: 0x8f0090, cells: 0x8f0094 };
+    const setup4 = () => {
+        const t = setup2(), env = t.env;
+        t.width = 10; t.fit = false; t.picks = 0; t.qa = 0;
+        env.f64 = a => (t.f64 && t.f64.has(a) ? t.f64.get(a) : 0);
+        env.w8 = (a, v) => { t.mem.set(a >>> 0, v & 0xff); t.flagWrites = (t.flagWrites || []).concat([v]); };
+        env.grid = () => ({ L: GL, builder: 0xb0b0 });
+        env.fitText = () => t.fit; env.fitFlag = () => 0x9a9a;
+        env.qaPick = b => { t.picks |= b; };
+        env.call = (name, args) => {
+            t.gcalls.push(`${name}(${args.map(v => (v instanceof Uint8Array ? latin(v) : v)).join()})`);
+            if (name !== 'textWidth') env.w32(A.drawState, 0xdead);
+            return name === 'textWidth' ? t.width : 0;
+        };
+        // the sprite sheets (game words holding a first cell; one not a multiple of 32 below the root: towards 0)
+        PN.SPRITES.forEach((at, k) => { if (at) env.w32(at, 0x600000 - 0x1000 + 5 + k * 0x40); });
+        return t;
+    };
+    const owner = (t, i, name) => { for (let k = 0; k < name.length; k++) t.table[i * ENTRY + 0x2e0 + k] = name.charCodeAt(k); };
+    const picker = (t, field, n = 0) => { t.env.w32(B4 + 0x110, field); t.env.w32(B4 - 0x54, n); };
+    const at = (ch, kind) => 0x100000 + ch * IMAGE + [0xbe, 0xc6, 0xc8, 0xca, 0xc4, 0xc0, 0xc2][kind];
+    const div = x => Math.trunc(x / 32);
+    const cellOf = (t, table, c) => div(c * 32 + t.env.r32(table) - 0x600000);
+
+    // not a part, other events
+    let t = setup4(); picker(t, 0x100000 + 0x10);
+    check(t.L.slot4(B4, 3) === 0x1234 && t.calls[0].slot === 4 && t.calls[0].args.join() === `${B4},3`, 'slot 4: not a part: the original');
+    t = setup4(); picker(t, 0x100000 + 0xbf);
+    check(t.L.slot4(B4, 7) === 0x1234 && t.calls.length === 1, 'slot 4: an odd offset (between parts): the original');
+    t = setup4(); picker(t, 0);
+    check(t.L.slot4(B4, 7) === 0x1234, 'slot 4: no field: the original');
+    t = setup4(); picker(t, at(0, 0));
+    check(t.L.slot4(B4, 2) === 1 && !t.calls.length && !t.gcalls.length, 'slot 4: event 2: 1');
+    check(t.L.slot4(B4, 5) === 0x1234 && t.calls[0].args.join() === `${B4},5`, 'slot 4: event 5: the original');
+
+    // names
+    t = setup4();
+    const ch = 0x100000;
+    const plainName = (large, kind, v) => up(PN.NAMES[large][kind][v] || PN.TITLES[kind]);
+    check(latin(t.L.nameOf(5, 0, ch)) === plainName(0, 0, 5), 'names: HEAD 5 by a small body');
+    t.env.w16(ch + 0x94, 1);
+    check(latin(t.L.nameOf(5, 0, ch)) === plainName(1, 0, 5), 'names: a large body\'s');
+    t.env.w16(ch + 0x94, 0);
+    check(latin(t.L.nameOf(0, 1, ch)) === 'NO HAIR' && latin(t.L.nameOf(0, 4, ch)) === 'CLEAN-SHAVEN', 'names: 0 of HAIR / BEARD: none');
+    check(latin(t.L.nameOf(3, 1, ch)) === plainName(0, 1, 2), 'names: HAIR 3 is the table\'s 2');
+    check(latin(t.L.nameOf(0x61, 1, ch)) === 'HAIR' && latin(t.L.nameOf(0x60, 1, ch)) === plainName(0, 1, 0x5f), 'names: past the table: the title');
+    check(latin(t.L.nameOf(0x60, 0, ch)) === 'HEAD', 'names: HEAD 0x60: the title');
+    const nul = PN.NAMES[0][0].findIndex(x => x === null);
+    if (nul >= 0) check(latin(t.L.nameOf(nul, 0, ch)) === 'HEAD', 'names: a hole in the table: the title');
+    check(latin(t.L.nameOf(0, 0, 0)) === plainName(0, 0, 0), 'names: no character: a small body');
+    // rares: <owner>'s <look>
+    owner(t, 0, 'Ann'); owner(t, 1, 'Bo'); owner(t, 2, 'x'.repeat(120));
+    // entry 0: small, special 10 (bit 0), face table: 0x89 -> HAT shares the face
+    check(t.L.shares(t.table, 0, 0) && t.L.shares(t.table, 0, 2) && !t.L.shares(t.table, 0, 1), 'shares: entry 0, HEAD and HAT');
+    check(!t.L.shares(t.table, ENTRY, 2), 'shares: a large body: only HEAD');
+    check(latin(t.L.nameOf(BASE, 2, ch)) === up(`Ann's ${PN.SPECIALS[0][0][10] || 'HAT'}`), 'names: a rare sharing the face: its special');
+    check(latin(t.L.nameOf(BASE, 1, ch)) === up(`Ann's ${PN.NAMES[0][1][11] || 'HAIR'}`), 'names: a rare\'s own hair (12: the table\'s 11)');
+    check(latin(t.L.nameOf(BASE, 5, ch)) === up(`Ann's ${PN.SPECIALS[0][1][20] || 'TOP'}`), 'names: TOP by the second look');
+    check(latin(t.L.nameOf(BASE, 6, ch)) === up(`Ann's ${PN.SPECIALS[0][2][20] || 'BOTTOMS'}`), 'names: BOTTOMS by the second look');
+    check(latin(t.L.nameOf(BASE + 1, 5, ch)) === up(`Bo's ${PN.SPECIALS[1][1][2] || 'TOP'}`), 'names: a large body\'s');
+    check(latin(t.L.nameOf(BASE + 1, 3, ch)) === "BO'S NO EYEWEAR", 'names: a rare without the part: none');
+    check(t.L.nameOf(BASE + 2, 0, ch).length === 0x5f, 'names: cut to 0x5f');
+    check(latin(t.L.nameOf(BASE + 6, 0, ch)) === plainName(0, 0, 0x60) || latin(t.L.nameOf(BASE + 6, 0, ch)) === 'HEAD', 'names: past the collection: plain');
+
+    // event 7: the label
+    t = setup4(); picker(t, at(0, 1)); t.env.w16(at(0, 1), 3); t.env.w32(B4 + 0xc0, 0x200 * 0); t.mem.set(B4 + 0xc1, 1);
+    fput(t, B4 + 0x28, 100); t.f64 = new Map([[A.drawState + 0x18, 2]]);
+    t.env.w32(A.drawState, 0x1111);
+    check(t.L.slot4(B4, 7) === 1, 'label: 1');
+    const nm = plainName(0, 1, 2);
+    check(t.gcalls.join(' ') === `scale(2) textWidth(${A.font},${nm}) text(${nm},1)`, 'label: scaled to its width, drawn');
+    check(t.env.r32(A.drawState) === 0x1111, 'label: the draw state put back');
+    t = setup4(); picker(t, at(0, 1)); t.env.w16(at(0, 1), 3); fput(t, B4 + 0x28, 100); t.f64 = new Map([[A.drawState + 0x18, 2]]); t.width = 200;
+    t.L.slot4(B4, 7);
+    check(t.gcalls.join(' ') === `scale(2) textWidth(${A.font},${nm}) scale(${2 * 180 / 200}) text(${nm},0)`, 'label: too wide: scaled down');
+    t = setup4(); picker(t, at(0, 1)); t.env.w16(at(0, 1), 3); fput(t, B4 + 0x28, -1); t.width = 200;
+    t.L.slot4(B4, 7);
+    check(t.gcalls.length === 3, 'label: no width: not scaled down');
+    t = setup4(); picker(t, at(0, 5)); t.env.w16(at(0, 5), BASE); owner(t, 0, 'Ann'); t.fit = true; t.qa = 1;
+    t.L.slot4(B4, 7);
+    const rn = up(`Ann's ${PN.SPECIALS[0][1][20] || 'TOP'}`);
+    check(t.gcalls.join(' ') === `tint(1,${Math.fround(0.76)},${Math.fround(0.23)}) textFit(${rn},0,1,${A.font})`, 'label: a rare: gold, fitted text');
+    check((t.flagWrites || []).join() === '1,0' && t.mem.get(0x9a9a) === 0, 'label: the fitted text\'s flag set around it');
+    check(t.picks === 1 << 5, 'label: a rare: the QA bit of its kind');
+    t = setup4(); picker(t, at(0, 5)); t.env.w16(at(0, 5), BASE); t.qa = 0;
+    t.L.slot4(B4, 7);
+    check(t.picks === 0, 'label: no QA step: no bit');
+    t = setup4(); picker(t, at(0, 5)); t.env.w16(at(0, 5), 3); t.qa = 1;
+    t.L.slot4(B4, 7);
+    check(t.picks === 0 && !t.gcalls.some(c => c.startsWith('tint')), 'label: a plain value: no tint, no bit');
+    // the label of another character's part: named by that character's body
+    t = setup4(); picker(t, at(2, 0)); t.env.w16(at(2, 0), 5); t.env.w16(0x100000 + 2 * IMAGE + 0x94, 1);
+    t.L.slot4(B4, 7);
+    check(t.gcalls[1] === `textWidth(${A.font},${plainName(1, 0, 5)})`, 'label: the field\'s character\'s body');
+
+    // event 3: the grid
+    const entryOf = (t, i) => {
+        const a = GL.entries + i * GS.ENTRY, b = t.env.read(a, GS.ENTRY);
+        const s = (o, n) => { let k = o; while (k < o + n && b[k]) k++; return latin(b.subarray(o, k)); };
+        const w = o => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) | 0;
+        return { name: s(0, 0x60), hover: s(0x60, 0x100), id: w(0x160), sprite: w(0x164), gold: w(0x168), rest: b.subarray(0x16c).every(x => !x) };
+    };
+    const offered = (t, kind) => [0, 1, 2, 3, 4, 5, 6, 7].filter(i => i < t.count && t.L.offers(i, kind));
+    // HEAD, 4 plain values
+    t = setup4(); picker(t, at(0, 0), 4); t.env.w16(at(0, 0), 2); owner(t, 0, 'Ann'); owner(t, 1, 'Bo');
+    t.env.w32(A.current, 0);
+    check(t.L.slot4(B4, 3) === 1, 'grid: 1');
+    let heads = offered(t, 0);
+    check(t.env.r32(GL.count) === 4 + heads.length, 'grid: the plain values and the rares offering it');
+    check(latin(t.env.read(GL.title, 5)) === 'HEAD\0' && t.env.r32(GL.top) === 0 && (t.env.r32(GL.hovered) | 0) === -1, 'grid: title, top, nothing hovered');
+    check(t.env.r32(GL.current) === 2 && t.env.r32(GL.kind) === 0 && t.env.r32(GL.ch) === 0 && t.env.r32(GL.shown) === 1, 'grid: current value, kind, character, shown');
+    check(t.gcalls.join(' ') === `open(${0xb0b0})`, 'grid: opened on its builder');
+    let e0 = entryOf(t, 0), e3 = entryOf(t, 3);
+    check(e0.id === 0 && e0.name === plainName(0, 0, 0) && e0.sprite === cellOf(t, PN.SPRITES[0], 0) && !e0.gold && e0.rest, 'grid: HEAD 0');
+    check(e3.id === 3 && e3.name === plainName(0, 0, 3) && e3.sprite === cellOf(t, PN.SPRITES[0], 6), 'grid: HEAD 3: cell 6');
+    check(e3.sprite < 0 && e3.sprite === Math.trunc((6 * 32 - 0x1000 + 5) / 32), 'grid: a cell below the root: towards 0');
+    const r0 = entryOf(t, 4);
+    check(r0.id === BASE + heads[0] && r0.gold === 1, 'grid: a rare: its id, gold');
+    check(r0.hover === '' && r0.sprite === div(10 * 0xe0 + 0x500000 - 0x600000 - 0x40), 'grid: HEAD rare sharing the face: the face sprite, no hover text');
+    // HAT: plain 2v - 2; rares' hover text
+    t = setup4(); picker(t, at(0, 2), 3); owner(t, 0, 'Ann');
+    t.L.slot4(B4, 3);
+    const hats = offered(t, 2);
+    check(entryOf(t, 0).name === 'NO HAT' && entryOf(t, 0).sprite === 0, 'grid: HAT 0: none, no sprite');
+    check(entryOf(t, 2).sprite === cellOf(t, PN.SPRITES[2], 2) && entryOf(t, 2).name === plainName(0, 2, 1), 'grid: HAT 2: cell 2, the table\'s 1');
+    if (hats.includes(0)) {
+        const r = entryOf(t, 3 + hats.indexOf(0));
+        check(r.hover === PN.FACE_TEXT && r.name === up(`Ann's ${PN.SPECIALS[0][0][10] || 'HAT'}`), 'grid: a rare sharing the face: the hover text');
+    }
+    // HAIR: a rare's own part
+    // (entry 5: no special, a hair of its own)
+    t = setup4(); picker(t, at(0, 1), 1); owner(t, 5, 'Cy'); entry(t.table, 5, { 0xc6: 12 });
+    t.L.slot4(B4, 3);
+    const hairs = offered(t, 1);
+    check(hairs.includes(5), 'grid: entry 5 offers HAIR');
+    let r = entryOf(t, 1 + hairs.indexOf(5));
+    check(r.name === up(`Cy's ${PN.NAMES[0][1][11] || 'HAIR'}`), 'grid: HAIR rare: its own hair');
+    check(r.hover === '' && r.sprite === div((12 << 6) - 0x40 + t.env.r32(PN.SPRITES[1]) - 0x600000), 'grid: HAIR rare: its part\'s cell (64 v - 64)');
+    // TOP: plain 20 v + 3 + 5 (+0xbc & 3); a rare's body sprite
+    t = setup4(); picker(t, at(0, 5), 3); t.env.w16(0x100000 + 0xbc, 6);
+    t.L.slot4(B4, 3);
+    check(entryOf(t, 0).sprite === cellOf(t, PN.SPRITES[5], 10 + 3) && entryOf(t, 2).sprite === cellOf(t, PN.SPRITES[5], 40 + 3 + 10), 'grid: TOP plain cells');
+    const tops = offered(t, 5);
+    r = entryOf(t, 3 + tops.indexOf(0));
+    check(tops.includes(0) && r.sprite === div(((20 * 7 - 4) << 5) + 0x500000 - 0x600000), 'grid: TOP rare: the body sheet, row -4');
+    t = setup4(); picker(t, at(0, 6), 1); t.L.slot4(B4, 3);
+    const bots = offered(t, 6);
+    if (bots.includes(1)) check(entryOf(t, 1 + bots.indexOf(1)).sprite === div(((2 * 7 - 7) << 5) + 0x600000 + (3 << 5) - 0x600000), 'grid: BOTTOMS rare, large: the large sheet\'s row, -7');
+    // a large character: the large tables
+    t = setup4(); picker(t, at(0, 0), 2); t.env.w16(0x100000 + 0x94, 1); t.L.slot4(B4, 3);
+    check(entryOf(t, 1).name === plainName(1, 0, 1) && entryOf(t, 1).sprite === cellOf(t, PN.SPRITES[7], 2), 'grid: a large body: its names and sheet');
+    t = setup4(); picker(t, at(0, 4), 2); t.env.w16(0x100000 + 0x94, 1); t.L.slot4(B4, 3);
+    check(PN.SPRITES[7 + 4] === 0 && entryOf(t, 1).sprite === 0, 'grid: no sheet (a large BEARD): no sprite');
+    // no arrow before the label: the rares only
+    t = setup4(); t.env.w32(0x6ca300 + 0x110, at(0, 0)); t.env.w32(0x6ca300 - 0x54, 5);
+    t.L.slot4(0x6ca300, 3);
+    check(t.env.r32(GL.count) === heads.length && entryOf(t, 0).id === BASE + heads[0], 'grid: the first widget: no plain values');
+    // the grid's limit
+    t = setup4(); picker(t, at(0, 0), 2000); t.L.slot4(B4, 3);
+    check(t.env.r32(GL.count) === 0x400 && entryOf(t, 0x3ff).id === 0x3ff, 'grid: 0x400 entries at most');
+    // nothing collected: plain values only, still opened
+    t = setup4(); t.count = 0; picker(t, at(0, 3), 2); t.L.slot4(B4, 3);
+    check(t.env.r32(GL.count) === 2 && t.gcalls.length === 1, 'grid: no rares');
+}
+
 console.log(`rare rewards: ${checks} checks passed`);

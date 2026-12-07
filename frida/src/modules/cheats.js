@@ -15,8 +15,8 @@
 //      dr-hold-mission-time) the time (0x9e20fc) put back; once a snapshot is taken, also 0x9d62c8 (4 bytes)
 //      and 0x9d62d0 (6 doubles) put back instead of the original; otherwise the original, then (held) that
 //      snapshot taken.
-// Left to the DLL: 4 (the maker's picker, which opens the grid screen with the parts on offer: part 2b). The
-// grid screen itself (part 2a) is grid-screen.js.
+// The grid screen (part 2a) is grid-screen.js; the maker's picker that opens it on the parts on offer (part
+// 2b, dispatch slot 4, which the rare-rewards switch puts in) is rare-rewards.js's.
 // While the DLL is there its other code reads the hold state and the queue (its per-frame handler, its QA
 // flows, its words): what these change is written into its copies too.
 // Test switch DRTC_TEST_CHEATS: 1 = A/B (the DLL's handlers run, called from ours in the slots; ours runs

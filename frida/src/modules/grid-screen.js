@@ -8,8 +8,8 @@
 //   ("%d-%d / %d"), placed by the screen's size. The top row: 0 under 25 entries, else up to rows - 12.
 //   A cell (entry 2 * top + its index; past the count it does nothing): a click closes the screen and
 //   evaluates "<id> dr-grid-picked" (a grid of the words) or writes the id into the character's part (a grid
-//   of the maker's picker, slot 4: part 2b) and refreshes the maker (0x42b170, eax = the character) and goes
-//   back (0x474780 (0x4d1270)); drawn: its sprite (+0x164) on the left, its name (a grid of the words: cut to
+//   of the maker's picker, rare-rewards.js's slot 4) and refreshes the maker (0x42b170, eax = the character)
+//   and goes back (0x474780 (0x4d1270)); drawn: its sprite (+0x164) on the left, its name (a grid of the words: cut to
 //   what fits; the picker's: scaled to fit, or the main-menu feature's fitted text), gold (+0x168): tinted and
 //   framed; the current value of the picker's: green.
 //   The scrollbar: a click sets the top row from the pointer's height; drawn: a gold thumb.
@@ -17,7 +17,8 @@
 //   into up to 11 lines at spaces / new lines, and up to 6 loot icons in rows of three.
 //   Input (dispatch slot 15: the game's event poll; an event used is cleared): the wheel scrolls 2 rows,
 //   Page Down / Page Up 12, Escape is BACK.
-// While the DLL's own screen is up (its picker, slot 4, until part 2b) its code runs it.
+// While the DLL's own screen is up (its slot 4's picker, while rare-rewards.js is beside the DLL's) its code
+// runs it.
 // Test switch DRTC_TEST_GRID: 1 = A/B (the DLL's screen runs; ours runs beside each of its handlers on what it
 // saw, the calls it made to the game and what it wrote compared) and a drive (grids of 3 .. 400 entries
 // opened by the words; the pointer, the wheel, the page keys, the scrollbar, a pick / Escape / BACK), 2 =
@@ -542,15 +543,40 @@ class GridScreen {
             Interceptor.attach(ptr(A[name]), {
                 onEnter() {
                     const fr = top();
-                    if (!fr || !inDll(this.returnAddress)) return;
-                    this.fr = fr;
+                    if (!fr || fr.inside || !inDll(this.returnAddress)) return;
+                    this.fr = fr; fr.inside = true;
                     try { fr.dllCalls.push(`${name}(${readArgs(sig, this.context.esp)})`); } catch (e) { self.fail('A/B game calls', e); }
                 },
-                onLeave(r) { if (this.fr && keep) (this.fr.rets[name] = this.fr.rets[name] || []).push(r.toUInt32()); },
+                onLeave(r) {
+                    if (!this.fr) return;
+                    this.fr.inside = false;
+                    if (keep) (this.fr.rets[name] = this.fr.rets[name] || []).push(r.toUInt32());
+                },
             });
         }
+        // (a text's width depends on the draw state when it is measured: measured as the DLL measures it, for ours)
+        Interceptor.attach(ptr(A.textWidth), { onEnter() {
+            const fr = top();
+            if (!fr || fr.inside || !inDll(this.returnAddress)) return;
+            try { (fr.rets.textWidth = fr.rets.textWidth || []).push(self.real.textWidth(this.context.esp.add(4).readPointer(), this.context.esp.add(8).readPointer())); } catch (e) { self.fail('A/B textWidth', e); }
+        } });
         // (the maker's refresh: the DLL calls its own slot 5 handler, the character in eax)
-        Interceptor.attach(base.add(0x8640), { onEnter() { const fr = top(); if (fr && inDll(this.returnAddress)) fr.dllCalls.push(`preview(${this.context.eax.toInt32()})`); } });
+        // (the maker's refresh may call the DLL's other handlers, and the game: not this frame's calls; the part the
+        // pick set kept as it is now)
+        const charAt = new NativeFunction(ptr(A.charAt), 'uint32', ['int'], 'mscdecl');
+        Interceptor.attach(base.add(0x8640), {
+            onEnter() {
+                const fr = top();
+                if (!fr || fr.inside || !inDll(this.returnAddress)) return;
+                this.fr = fr; fr.inside = true;
+                try {
+                    fr.dllCalls.push(`preview(${this.context.eax.toInt32()})`);
+                    const ch = charAt(this.context.eax.toInt32()) >>> 0;
+                    if (ch) fr.atPreview = { a: ch, b: new Uint8Array(ptr(ch).readByteArray(0x2e0)) };
+                } catch (e) { self.fail('A/B preview', e); }
+            },
+            onLeave() { if (this.fr) this.fr.inside = false; },
+        });
         for (const name of ['build', 'back', 'cell', 'scroll', 'hover', 'filter']) {
             Interceptor.attach(base.add(H[name]), {
                 onEnter(a) {
@@ -571,13 +597,18 @@ class GridScreen {
         const d = this.dll, fr = { name, args, dllCalls: [], rets: {}, snaps: [] };
         const snap = (a, n) => fr.snaps.push({ a: a >>> 0, b: new Uint8Array(ptr(a >>> 0).readByteArray(n)) });
         snap(this.dllL.count, 0x80); snap(A.scene, 4); snap(A.mouseX, 8);
+        // (the title and the page text: the builder makes their labels before it writes the page text)
+        snap(this.dllL.title, 0x78);
         if (name === 'filter') snap(args[0], 0x20);
         else if (args.length) snap(args[0], 0x100); // (the widget: closing the screen reuses it)
         if (name === 'build') this.movedAt = this.tickN; // (nothing hovered until the DLL's next frame)
         fr.ui = this.real.ui() >>> 0;
         fr.fit = this.fitText();
         fr.other = name === 'filter' && (d.base.add(DLL.other1).readS32() !== 0 || d.base.add(DLL.other2).readS32() !== 0);
-        // the entry under the pointer, as the DLL's per-frame handler found it (checked where it is drawn)
+        // the entry under the pointer, as the DLL's per-frame handler found it (checked where it is drawn; not
+        // just after the pointer moved, by whatever moved it)
+        const at = `${ptr(A.mouseX).readS32()},${ptr(A.mouseY).readS32()}`;
+        if (at !== this.pointerAt) { this.pointerAt = at; this.movedAt = this.tickN; }
         if (name === 'hover' && args[1] === 7 && this.tickN - (this.movedAt || -9) > 2) {
             const { env } = this.shadowEnv(fr), L = new GridLogic(env);
             const was = env.s32(this.dllL.hovered);
@@ -633,7 +664,8 @@ class GridScreen {
         this.check(`${what}: the game's functions called`, calls.join(' '), fr.dllCalls.join(' '));
         let bad = 0;
         for (const [a, v] of over) {
-            const now = ptr(a).readU8();
+            // (the part a pick set: as it was when the DLL refreshed the maker; the maker's code after may change it)
+            const at = fr.atPreview, now = at && a >= at.a && a < at.a + at.b.length ? at.b[a - at.a] : ptr(a).readU8();
             if (now !== v && bad++ < 3) this.check(`${what}: +0x${(a - this.dll.base.toUInt32()).toString(16)} (0x${a.toString(16)}) after`, v, now);
         }
         if (!bad) this.check(`${what}: what it wrote`, 0, 0);
@@ -670,6 +702,7 @@ class GridScreen {
             this.opened = true; this.step = 0; this.wait = 2;
             return;
         }
+        if (!this.opened) return; // (a grid this drive didn't open: the maker's picker's)
         const s = this.step++, W = this.real ? this.real.screenW() : this.fns.screenW(), H = this.real ? this.real.screenH() : this.fns.screenH();
         const cellAt = i => { const w = ptr(ptr(L.cells + 4 * i).readU32()); return [Math.round(w.add(0x10).readFloat()), Math.round(w.add(0x14).readFloat())]; };
         if (s < 6 || (s >= 13 && s < 16)) this.motion(...cellAt((s * 5 + this.round) % CELLS));
