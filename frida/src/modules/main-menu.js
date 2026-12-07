@@ -15,9 +15,11 @@
 //  - slot 36 (0x403630, a span of text, Draw.Span) inside a button: draws at the menu's text size (70-130 %),
 //    keeps the label inside its button (cut at the last whole character), and scrolls the hovered button's
 //    label when it doesn't fit ("..", a pause of 450 ms, 36 units a second, 600 ms at the end).
-// The menu's text size itself (menu-ui.ini, the Options slider, the button gaps: the DLL's +0x18f90, run by
-// its per-frame handler, slot 19) is still the DLL's: slot 36 reads its level from the DLL. (text-size.js is
-// the same preference in online-ui.ini; whether the two become one is still open: NEXT.md.)
+// One text size (owner's choice, 2026-12-07): the level is text-size.js's (online-ui.ini; a menu-ui.ini
+// setting is carried over), slot 36 scales only the draws text-size.js isn't already scaling, and the DLL's
+// own copy (+0x18f90 from its per-frame handler, slot 19: menu-ui.ini, its Options slider, the button gaps
+// and captions) is replaced with nothing, as text-size.js does all of that. (The A/B keeps the DLL's level
+// and its copy running, so it compares like with like.)
 // With the DLL there and the feature on, these replace the DLL's in the dispatch table after each
 // dr_rare_init. Test switch DRTC_TEST_MAIN_MENU=1: the DLL's stay, and each of their calls is compared with
 // what these would have done (this code run on a shadow of the memory it writes, its calls of the originals
@@ -39,7 +41,7 @@ const DLL = {
     handlers: { 13: 0x8dc0, 14: 0x8e60, 35: 0x11560, 36: 0x11600 }, table: 0x4bf70,
     nav: 0x14fc7c, lastX: 0x6206c, lastY: 0x62070, level: 0x62078, scrolling: 0x152bc0, text: 0x152bc4, button: 0x152cc4,
     start: 0x152cc8, length: 0x152ccc, hovered: 0x152d14, tick: 0x152d18, inside: 0x152d1c, test: 0x14a2dc,
-    seatsA: 0x14bf60, seatsB: 0x14bf74, version: 0xe8cf8,
+    seatsA: 0x14bf60, seatsB: 0x14bf74, version: 0xe8cf8, textSize: 0x18f90,
 };
 const SLOTS = [13, 14, 35, 36];
 const KEYS = [0x57, 0x41, 0x53, 0x44, 0x26, 0x28, 0x25, 0x27]; // W A S D, up down left right
@@ -123,8 +125,9 @@ class MenuLogic {
 
     slot36(font, s, n, align, effect) {
         const E = this.env;
-        if ((E.dll.flags() & 0x40000000) || !this.s.inside) return this.span(font, s, n, align, effect);
-        const x = E.f64(A.scaleX), y = E.f64(A.scaleY), k = (E.dll.level() * 10 + 70) / 100;
+        // (one text size: not when text-size.js is already scaling this draw)
+        if ((E.dll.flags() & 0x40000000) || !this.s.inside || E.scaling()) return this.span(font, s, n, align, effect);
+        const x = E.f64(A.scaleX), y = E.f64(A.scaleY), k = (E.level() * 10 + 70) / 100;
         E.setF64(A.scaleX, x * k); E.setF64(A.scaleY, k * y);
         try { return this.span(font, s, n, align, effect); } finally { E.setF64(A.scaleX, x); E.setF64(A.scaleY, y); }
     }
@@ -268,6 +271,9 @@ class MainMenu {
             foreground: () => { if (self.fakeKeys) return true; self.pidOut.writeU32(0); sys.owner(sys.front(), self.pidOut); return self.pidOut.readU32() === sys.pid(); },
             keysDown: keys => { let any = 0; for (const k of keys) any |= (self.fakeKeys && k === 0x28) ? 0x8000 : sys.key(k); return (any & 0x8000) !== 0; },
             orig: (slot, args) => self.orig[slot](...args),
+            // the text size: text-size.js's (one preference); the DLL's in the A/B, which compares with it
+            level: () => (self.compare ? self.dllEnv().level() : self.core.textLevel().readS32()),
+            scaling: () => !self.compare && !!(self.core.modules && self.core.modules.TextSize && self.core.modules.TextSize.drawing),
             dll: this.dllEnv(),
         };
     }
@@ -316,12 +322,25 @@ class MainMenu {
             log.warn('main menu: the dispatch slots hold something unexpected; the DLL keeps its handlers'); return;
         }
         this.syncFromDll();
+        this.quietDllTextSize(m);
         const range = Process.findRangeByAddress(dispatch), was = range ? range.protection : 'rw-';
         if (!was.includes('w')) Memory.protect(dispatch, 4 * 40, 'rw-');
         for (const i of SLOTS) dispatch.add(4 * i).writePointer(this.callbacks[i]);
         if (!was.includes('w')) Memory.protect(dispatch, 4 * 40, was);
         if (!this.installed) log.info(`main menu: slots ${SLOTS.join(', ')} in JS (boot ${this.boots})`);
         this.installed = true;
+    }
+
+    // the DLL's own text size (+0x18f90, from its per-frame handler: menu-ui.ini, its Options slider, the
+    // button gaps and captions) does nothing once these are in: text-size.js does all of it, one preference
+    quietDllTextSize(m) {
+        if (this.quieted) return;
+        const at = m.base.add(DLL.textSize);
+        if (at.readU32() !== 0x53e58955) { log.warn("main menu: the DLL's text size code isn't the known one; left running"); return; }
+        this.quietText = new NativeCallback(() => {}, 'void', [], 'mscdecl');
+        Interceptor.replace(at, this.quietText);
+        this.quieted = true;
+        log.info("main menu: the DLL's menu text size off (text-size.js's is the one)");
     }
 
     setUp(originals, cell) {

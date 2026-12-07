@@ -285,7 +285,7 @@ first redefined in JS after dr_rare_init and compared with the DLL's answers):
     70 + 10 i (the older TextSize 0-4 read as 80 + 10 n, else 90; loaded by +0x18f90); one write is the
     slider's, the other four writes and the read are its Options self-test ("Slider step or persistence
     failed"). Our text-size.js is the same preference in `online-ui.ini`: with the main-menu feature on there
-    are two text sizes (to decide when main-menu is ported: share one file or keep both).
+    are two text sizes (decided at the main-menu port: one, see below).
   - Window / COM: the map-builder feature's Map / Tileset Builder: a child window hosting WebView2
     (CreateCoreWebView2EnvironmentWithOptions, SDL_GetWindowWMInfo for the parent, CoInitializeEx,
     virtual hosts editor. / art. / rooms.mapbuilder.test, DRTC_MAP_BUILDER_QA), ~+0x17c00-+0x18900.
@@ -306,25 +306,28 @@ first redefined in JS after dr_rare_init and compared with the DLL's answers):
     DLL's vehicle-seats state (+0x14bf60, +0x14bf74) is set (read from the DLL until that feature is ported).
   - 35 (0x41bc00, the button list's draw): the button under the pointer, the time, and a mark for 36 (the
     exe's cell 0xab0a80, dr_rare_init's struct +0x28, holds the button being drawn).
-  - 36 (0x403630, Draw.Span) inside a button: drawn at the menu text size ((70 + 10 level) %, the level
-    still the DLL's +0x62078; not with flag bit 30), kept inside the button (cut at the last whole
+  - 36 (0x403630, Draw.Span) inside a button: drawn at the menu text size ((70 + 10 level) %; not with flag
+    bit 30), kept inside the button (cut at the last whole
     character; centred text that is too wide is drawn from the left), and the hovered button's label
     scrolls when too wide: ".." at the cut ends, still for 450 ms, 36 units a second, 600 ms at the end
     (fmod of the time since that label was first seen), one scrolling label a frame.
   They replace the DLL's in the dispatch table after each dr_rare_init, when the feature is on and the
-  DLL's slots are the known ones. Left to the DLL for now: the menu text size itself (+0x18f90 from its
-  per-frame handler, slot 19: menu-ui.ini, the Options slider +0x1a3d0, the button gaps and display-mode
-  captions, the same as our text-size.js does with online-ui.ini) and its QA flows that test these
-  (+0x1ad50, +0x1ae80, +0x1ccb0, inside slot 19). Still open: share one text size with text-size.js or
-  keep both (with the feature on, the Options page has both sliders, and a button's label inside the list
-  gets both scales). A/B (DRTC_TEST_MAIN_MENU=1 / 2): the DLL's handlers stay; at each of their calls this
+  DLL's slots are the known ones. One text size (owner's choice): the DLL's own copy (+0x18f90 from its
+  per-frame handler, slot 19: menu-ui.ini, its Options slider +0x1a3d0, the button gaps and display-mode
+  captions: what text-size.js does with online-ui.ini) is replaced with nothing; slot 36 uses
+  text-size.js's level and scales only draws text-size.js isn't already scaling (before, a label in the
+  list got both scales and Options had two sliders); text-size.js takes a menu-ui.ini setting when
+  online-ui.ini has none, and saves to online-ui.ini. Left to the DLL: its QA flows that test these
+  (+0x1ad50, +0x1ae80, +0x1ccb0, inside slot 19; the Options one now fails, as its slider is gone: QA
+  runs only). Scratch (main-menu.df, menu-ui.ini at 120 %, no online-ui.ini): one slider, 120 %. A/B (DRTC_TEST_MAIN_MENU=1 / 2): the DLL's handlers stay; at each of their calls this
   code runs on a shadow of what it writes (its calls of the originals recorded, the DLL's seen through
   the originals' trampolines), compared after, then the DLL's state carried on as ours; =2 also drives
   the title (SDL motion events onto each button, a long one-word label, the Down arrow held through
   GetAsyncKeyState / GetWindowThreadProcessId answers, player 1's selection set): scratch copy with
   main-menu.df: 1037580 checks, 0 mismatches, every path but three (a seat screen, no room at all,
   another player's mouse select: in the unit test). =3: driven, with ours in the slots (screenshots: the
-  label scrolls while hovered, cut otherwise). `node tests/main-menu.test.js`: 43 checks. Bench (its
+  label scrolls while hovered, cut otherwise). `node tests/main-menu.test.js`: 50 checks (with the ini
+  rules, text-size.js's textLevel). Bench (its
   copies turn main-menu on): ours in the slots in both, no errors.
 
 **2026-12-04: Frida host, step 1 (`frida/`, see frida/README.md).** JavaScript now drives dr_online.dll

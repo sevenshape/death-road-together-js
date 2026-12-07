@@ -1,10 +1,11 @@
 'use strict';
 // The main-menu feature's handlers (frida/src/modules/main-menu.js) on a fake memory under plain Node:
 // `node tests/main-menu.test.js`. Whether they match the DLL is checked in the game (the A/B check;
-// DRTC_TEST_MAIN_MENU=2); these cover the rules, and the paths that check didn't reach (a seat screen,
+// DRTC_TEST_MAIN_MENU=2); these cover the rules, the one text size's file (text-size.js's textLevel), and the paths that check didn't reach (a seat screen,
 // no room at all, another player's select).
 const assert = require('assert');
 const { MenuLogic, scrollPlan, A } = require('../frida/src/modules/main-menu');
+const { textLevel } = require('../frida/src/modules/text-size');
 
 let checks = 0;
 const check = (ok, what) => { checks++; assert.ok(ok, what); };
@@ -36,6 +37,7 @@ function setup(o = {}) {
         glyphs: p => (p === 1 ? GLYPHS : 0),
         tick: () => o.now || 1000,
         foreground: () => !!o.front, keysDown: () => !!o.keys,
+        level: () => m.get(LEVEL, 'Int32'), scaling: () => !!o.scaling,
         orig: (slot, args) => { calls.push({ slot, args, x: m.get(A.textX, 'Float64'), sx: m.get(A.scaleX, 'Float64') }); return 77; },
         dll: { flags: () => (o.flags === undefined ? 1 : o.flags), level: () => m.get(LEVEL, 'Int32'), test: () => TEST, version: () => 7,
             seatsA: () => (o.seats ? 1 : 0), seatsB: () => (o.seats ? 1 : 0) },
@@ -143,6 +145,21 @@ function PAUSEPLUS(ms) { return 450 + ms; }
     t2.m.set(LEVEL, 'Int32', 0); inButton(t2, b2, 70);
     t2.L.slot36(FONT, text(t2.m, 'AB'), 2, 0, 0);
     check(t2.calls[0].sx === 1, 'flag bit 30: no menu text size');
+    const t3 = setup({ scaling: true }), b3 = button(t3.m, 0, 100, 100, 400);
+    t3.m.set(LEVEL, 'Int32', 0); inButton(t3, b3, 70);
+    t3.L.slot36(FONT, text(t3.m, 'AB'), 2, 0, 0);
+    check(t3.calls[0].sx === 1, 'text-size.js already scaling this draw: not scaled twice');
+}
+
+// ---- the one text size's file: online-ui.ini, else menu-ui.ini (TextSize the older 0-4) ----
+{
+    const ini = o => k => (k in o ? o[k] : null);
+    check(textLevel(ini({})) === undefined, 'neither key: undefined (look at the other file)');
+    check(textLevel(ini({ TextPercent: 120 })) === 5, 'TextPercent 120: level 5');
+    check(textLevel(ini({ TextSize: 0 })) === 1 && textLevel(ini({ TextSize: 4 })) === 5, 'TextSize 0 / 4: 80 / 120 %');
+    check(textLevel(ini({ TextSize: 9 })) === 2, 'TextSize out of range: 90 %');
+    check(textLevel(ini({ TextSize: 0, TextPercent: 130 })) === 6, 'TextPercent wins');
+    check(textLevel(ini({ TextPercent: 75 })) === null, 'an unusable value: null (kept as it was)');
 }
 
 // ---- slot 35 ----

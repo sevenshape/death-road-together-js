@@ -11,7 +11,7 @@
 //    (lobby_ui.h's text_size::label / span / wrap). DRT_PROFILE=1 logs how many a second.
 
 const log = require('../log');
-const win = require('../win32');
+const win = () => require('../win32'); // (lazy: Node loads this file for textLevel's test)
 
 const f = Math.fround;
 const fabs = Math.abs;
@@ -19,9 +19,10 @@ const LABELS = [70, 80, 90, 100, 110, 120, 130].map(p => `UI TEXT SIZE: ${p}%`);
 const Handler = { DisplayMode: 0x487490, Square1: 0x487580, Square2: 0x487610 };
 const Target = { Controls: 0x4d153c, Last: 0x4d150c, Hidden1: 0x4d151c, Hidden2: 0x4d152c };
 const STOCK_CONTROLS_LABEL = 0x4d7158;
-const BUTTONS = ptr(0x6ca300), COUNT = ptr(0x6ca2e0), BUTTON_BYTES = 0x150;
+const P = a => (typeof ptr === 'function' ? ptr(a) : null); // (Node loads this file for textLevel's test)
+const BUTTONS = P(0x6ca300), COUNT = P(0x6ca2e0), BUTTON_BYTES = 0x150;
 const SCALES = [0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.3].map(f); // (floats, as the C++ multiplied by)
-const SCALE = ptr(0x4d10d8), UNIT = ptr(0x4d14ac);
+const SCALE = P(0x4d10d8), UNIT = P(0x4d14ac);
 const Draw = { Wrap: 0x47ad50, Label: 0x4038b0, Span: 0x403630 };
 // the calls pointed at the wrappers: [call site, the function it calls, which wrapper, opcode (call / jmp)]
 const SITES = [[0x433068, Draw.Wrap, 'wrap'], [0x433089, Draw.Wrap, 'wrap'], [0x432b00, Draw.Wrap, 'wrap'], [0x432d29, Draw.Wrap, 'wrap'],
@@ -108,8 +109,8 @@ class TextSize {
     bind() {}
     begin() {
         this.hookDraws();
-        this.profile = !!win.getEnv('DRT_PROFILE'); this.drawsAt = Date.now();
-        const at = parseInt(win.getEnv('DRTC_TEST_OPTIONS') || '', 10);
+        this.profile = !!win().getEnv('DRT_PROFILE'); this.drawsAt = Date.now();
+        const at = parseInt(win().getEnv('DRTC_TEST_OPTIONS') || '', 10);
         this.testOptions = at > 0 ? Date.now() + at : 0;
     }
     // test: DRTC_TEST_OPTIONS=ms clicks the title's OPTIONS once, that long after start (as a click would)
@@ -135,13 +136,22 @@ class TextSize {
     get levelPtr() { return this._level || (this._level = this.core.textLevel()); }
     level() { return this.levelPtr.readS32(); }
 
+    // the one text size (since the main-menu port): online-ui.ini; when it has none yet, the main-menu
+    // feature's menu-ui.ini (the feature pack's own copy of this preference, same rules). Saved to online-ui.ini.
     load() {
         if (this.file) return;
         this.file = `${this.core.saveDir}\\online-ui.ini`;
-        const path = Memory.allocAnsiString(this.file), display = this.str('Display');
-        const legacy = this.getInt(display, this.str('TextSize'), 1, path) | 0;
-        const percent = this.getInt(display, this.str('TextPercent'), legacy >= 0 && legacy <= 4 ? 80 + legacy * 10 : 90, path) | 0;
-        if (percent >= 70 && percent <= 130 && percent % 10 === 0) this.levelPtr.writeS32((percent - 70) / 10);
+        const display = this.str('Display');
+        const reader = file => {
+            const path = Memory.allocAnsiString(file);
+            return key => { const v = this.getInt(display, this.str(key), -1, path) | 0; return v === -1 ? null : v; };
+        };
+        let level = textLevel(reader(this.file));
+        if (level === undefined) {
+            level = textLevel(reader(`${this.core.saveDir}\\menu-ui.ini`));
+            if (level !== undefined && level !== null) log.info(`text size: ${70 + 10 * level}% from menu-ui.ini (the main-menu feature's)`);
+        }
+        if (level !== undefined && level !== null) this.levelPtr.writeS32(level);
     }
 
     // the slider's events (menu_slider_event): the native slider keeps its handle and drag; snap to 7 sizes
@@ -302,4 +312,13 @@ class TextSize {
     }
 }
 
-module.exports = { TextSize };
+// a text size from an ini's [Display] (read(key): its number, or null when absent): the level 0-6 (70-130 %),
+// null for an unusable value, undefined when the file has neither key. TextSize is the older 0-4 (80-120 %).
+function textLevel(read) {
+    const legacy = read('TextSize'), percent = read('TextPercent');
+    if (legacy === null && percent === null) return undefined;
+    const l = legacy === null ? 1 : legacy, p = percent === null ? (l >= 0 && l <= 4 ? 80 + l * 10 : 90) : percent;
+    return p >= 70 && p <= 130 && p % 10 === 0 ? (p - 70) / 10 : null;
+}
+
+module.exports = { TextSize, textLevel };
