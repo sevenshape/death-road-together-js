@@ -4,7 +4,7 @@
 // sequence number, the session's 16-byte nonce) and a fixed-size body per type. Nothing in a packet names a
 // player, a file, a path or a script: who sent it is the Steam connection's (authenticated) identity.
 
-const Magic = 0x4f325244, Version = 22, VersionText = '22';
+const Magic = 0x4f325244, Version = 23, VersionText = '23';
 const HeaderBytes = 32, FingerprintBytes = 32, MaxPacketBytes = 704;
 const Type = { Challenge: 1, Hello: 2, Ready: 3, Ping: 4, Pong: 5, Pick: 6, SeatUpdate: 7, Activity: 8, Award: 9, Collect: 10,
     MissionFrame: 11, MissionTiles: 12, MissionActors: 13, MissionInput: 14, MissionEnd: 15, Appearance: 16, Resident: 17,

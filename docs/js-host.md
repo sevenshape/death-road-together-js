@@ -447,7 +447,40 @@ at a character boundary, with control and private-use characters (the game's col
 Test switch `DRTC_TEST_PERSONAS="<name>=<shown>,..."` (percent-encoded, e.g. `Tester%202=%E7%8E%A9%E5%AE%B6`):
 those Steam names are shown as the others (a fake Steam's names as non-ASCII ones).
 Limits: the feature pack's DLL (its own slot-36 handler, used when main-menu.js isn't) still measures labels
-byte by byte, so its labels are cut early (no stray bytes are drawn), and the main-menu A/B\n(`DRTC_TEST_MAIN_MENU=1`/`2`) differs from it on non-ASCII labels; characters beyond U+FFFF are `?`.
+byte by byte, so its labels are cut early (no stray bytes are drawn), and the main-menu A/B
+(`DRTC_TEST_MAIN_MENU=1`/`2`) differs from it on non-ASCII labels; characters beyond U+FFFF are `?`.
+
+## Translation (i18n)
+
+The game in another language (Chinese for now), ported from
+[dr2c-mod-loader](https://github.com/sevenshape/dr2c-mod-loader) at e476cad: its `build-df.js` (as
+`utils/build-i18n.js`), its i18n words and its `lang.json` string hooks (as `src/modules/i18n.js`). The
+translations aren't in this repo: each developer or player makes them from the game's own scripts and a
+translation they have (the mod loader's `assets/dr2c/i18n/zh.json` and `assets/lang.json`, by 7d, sevenshape
+and PrintedAttic94):
+
+```
+npm run build:i18n -- --zh <dr2c-mod-loader>\assets\dr2c\i18n\zh.json --strings <dr2c-mod-loader>\assets\lang.json
+```
+
+That reads `<game>\Online Mod\GameCache\deathforth` (the scripts the game runs; `-t <game>`, `--source`)
+and writes `<game>\Online Mod\i18n` (`--output`): the scripts with the i18n words in, `en.json` /
+`zh.json` (the text by block id; a block's id is the MD5 of its tokens, so a baseline's translation carries
+over while the block is the same), `zh.strings.json` (the game's own strings) and `manifest.json` (each
+script's source SHA-256). It skips boot-end, cyoa (except its `choice-card`: a card's word is named from the
+English text, so saved decks keep their names), locals and base, as the mod loader does.
+
+In the game: `Language=zh` under `[Display]` in `online-ui.ini` (the save folder); English, the default,
+changes nothing. Scripts: a script is read from `i18n\deathforth` only while its GameCache copy is the one
+the manifest was made from (else English, with a warning); the words go in at each `forth_init`. The game's
+own strings (buttons, the stats, the weapon info, the death screen...): the mod loader's hooks, at this exe's
+addresses, each checked by its first bytes. Perks and traits keep their English names (their identity in
+saves). Online, an event's text goes to the guests as UTF-8 (`vote-flow.js`, protocol 23): a guest sees the
+host's language. Test switch `DRTC_TEST_LANGUAGE=zh|en` (over the setting; logs each translated string once).
+Limits: the feature pack's title menu, this mod's own labels and the mod loader's own Chinese additions
+(`nothing`, `NONE`, `LOOT in the car`) aren't translated; 1321 of the 10100 script blocks have no
+translation (feature-pack and online text); no Chinese text input.
+
 ## Files
 
 - `index.js`: entry (at the root, as in dr2c-mod-loader). `src/drmod.js`: the feature pack's `.drmod` on the stock exe, put in at process start (step 47; for now from a copy of the pack's exe, DRTC_TEST_DRMOD_FROM; tested by `tests/drmod.test.js`). `src/host.js`: the hooks above. `src/native.js`: `dr_online.dll` exports.
@@ -458,7 +491,7 @@ byte by byte, so its labels are cut early (no stray bytes are drawn), and the ma
   vote settings. `src/modules/title-layout.js`: the title screen's layout and KICK. `src/modules/run-ui.js`: the road
   pause, the run's end and restart, the settings tabs. `src/modules/mission-panel.js` and
   `mission-panel-rest.js`: the mission panel. `src/modules/vote-ui.js`: the vote's tick and buttons.
-  `src/modules/text-size.js`: the text size. `src/modules/unicode-text.js`: UTF-8 text on screen (see below). `src/utf8.js`: UTF-8 bytes and strings (tested by `tests/utf8.test.js`). `src/modules/sync.js`: the sound and light syncs.
+  `src/modules/text-size.js`: the text size. `src/modules/unicode-text.js`: UTF-8 text on screen (see below). `src/utf8.js`: UTF-8 bytes and strings (tested by `tests/utf8.test.js`). `src/modules/i18n.js`: the translation in the game; `utils/build-i18n.js`: makes it (see above; tested by `tests/i18n.test.js`). `src/modules/sync.js`: the sound and light syncs.
   `src/modules/characters.js`: characters and the cosmetics catalog. `src/modules/party-words.js`: the
   lobby's script words. `src/modules/picker.js`: the character picker and the run's setup.
   `src/modules/lobby-frame.js`: the title's lobby frame, cards and bots. `src/modules/progression.js`:

@@ -14,6 +14,7 @@
 // against vote.h compiled as is.
 
 const log = require('../log');
+const { charAt } = require('../utf8');
 
 const FLIGHT_MS = 110, IMPACT_MS = 85; // (a mark's flight and impact, as vote-ui.js draws them)
 const Mode = { Timed: 0, Host: 1, First: 2 };
@@ -85,29 +86,42 @@ function rollOff(tied, rand20) {
 const OPEN_BYTES = 49, TEXT_BYTES = 205;
 const cstrLen = (b, at = 0) => { let n = at; while (n < b.length && b[n]) n++; return n - at; };
 
-// vote.h plain(): printable ASCII and newlines, then only NULs (at least one)
+// vote.h plain(), and UTF-8: newlines, printable ASCII and bytes above 0x7f (a character may run across two
+// VoteText records), then only NULs (at least one)
 function plain(bytes) {
     let end = false;
     for (const c of bytes) {
         if (!c) { end = true; continue; }
-        if (end || (c !== 10 && (c < 32 || c > 126))) return false;
+        if (end || (c !== 10 && (c < 32 || c === 127))) return false;
     }
     return end;
 }
 
-// vote_game.h clean(): up to `limit` source bytes (stopping at a NUL), keeping newlines and printable
-// ASCII, at most capacity-1 of them
+// vote_game.h clean(), and UTF-8: up to `limit` source bytes (stopping at a NUL), keeping newlines, printable
+// ASCII and whole UTF-8 characters of the plane (a translated event's, i18n.js); the game's colour codes,
+// single bytes above 0x7f, are dropped as before. At most capacity-1 bytes, never part of a character.
 function clean(src, capacity, limit) {
-    const out = [];
-    for (let i = 0; i < limit && i < src.length && src[i] && out.length + 1 < capacity; i++) {
+    const out = [], n = Math.min(limit, src.length);
+    let end = 0;
+    while (end < n && src[end]) end++;
+    for (let i = 0; i < end && out.length + 1 < capacity;) {
         const c = src[i];
-        if (c === 10 || (c >= 32 && c < 127)) out.push(c);
+        if (c < 0x80) { if (c === 10 || (c >= 32 && c < 127)) out.push(c); i++; continue; }
+        const ch = charAt(src, i, end);
+        if (ch.kind === 1) {
+            if (out.length + ch.n + 1 > capacity) break;
+            for (let k = 0; k < ch.n; k++) out.push(src[i + k]);
+        }
+        i += ch.n;
     }
     return Uint8Array.from(out);
 }
 
 const ascii = s => Uint8Array.from(s, c => c.charCodeAt(0));
-const textOf = b => String.fromCharCode(...b.subarray(0, cstrLen(b)));
+const textOf = b => String.fromCharCode(...b.subarray(0, cstrLen(b))); // (one char per byte: UTF-8 stays bytes)
+// the guest's text in the core's memory as such strings: the bytes up to a NUL (at most max), and back with a NUL
+const bytesAt = (p, max) => textOf(new Uint8Array(p.readByteArray(max)));
+const putBytes = (p, s) => { p.writeByteArray([...ascii(s), 0]); return p; };
 function hintNavigation(count, first, second) { return count === 2 && first === 'HIT THE ROAD' && second === 'Read another Hint'; }
 
 // open_host's packets: the VoteOpen record, then one VoteText per 199 bytes of text and one per choice.
@@ -397,7 +411,7 @@ Object.assign(VoteFlow.prototype, {
         const b = new Uint8Array(bodyPtr.readByteArray(size));
         const g = this.guest;
         const st = { prompt: this.readPrompt(), lastRemote: g.lastRemote.readU32(), received: g.receivedParts.readU32(),
-            body: g.body.readCString() || '', labels: [] };
+            body: bytesAt(g.body, 5200), labels: [] };
         const before = { prompt: st.prompt, received: st.received, body: st.body };
         const ok = receiveEvent(st, type, b, {
             acceptMarks: m => this.acceptMarks(m),
@@ -419,8 +433,8 @@ Object.assign(VoteFlow.prototype, {
         }
         if (st.received !== before.received) {
             g.receivedParts.writeU32(st.received);
-            if (st.body !== before.body) g.body.writeAnsiString(st.body);
-            st.labels.forEach((t, i) => { if (t !== undefined) g.labels.add(80 * i).writeAnsiString(t); });
+            if (st.body !== before.body) putBytes(g.body, st.body);
+            st.labels.forEach((t, i) => { if (t !== undefined) putBytes(g.labels.add(80 * i), t); });
             before.received = st.received; before.body = st.body; st.labels = [];
         }
     },
@@ -429,11 +443,11 @@ Object.assign(VoteFlow.prototype, {
         this.core.modules.VoteArt.particles();
         if (this.core.voteSettingsPage() === 'ROAD ROSTER') this.menu.close();
         const g = this.guest, prompt = this.readPrompt();
-        const labels = [0, 1, 2, 3, 4, 5, 6, 7].map(i => g.labels.add(80 * i).readCString() || '');
+        const labels = [0, 1, 2, 3, 4, 5, 6, 7].map(i => bytesAt(g.labels.add(80 * i), 80));
         this.menu.begin(0);
         this.menu.title(g.prompt.add(9));
-        const text = pageText(g.body.readCString() || '', prompt, labels, this.localVoter(prompt.members));
-        this.menu.text(Memory.allocAnsiString(text));
+        const text = pageText(bytesAt(g.body, 5200), prompt, labels, this.localVoter(prompt.members));
+        this.menu.text(putBytes(Memory.alloc(text.length + 1), text));
         for (let i = 0; i < prompt.count; i++) { this.menu.addChoice(); this.menu.label(g.labels.add(80 * i)); }
         this.menu.show(1);
         g.displayed.writeU8(1);
@@ -472,7 +486,7 @@ Object.assign(VoteFlow.prototype, {
         if (now - this.testShownAt > 1500) {
             this.testVoted = prompt.id; this.testShownAt = 0;
             const g = this.guest;
-            const hint = hintNavigation(prompt.count, g.labels.readCString() || '', g.labels.add(80).readCString() || '');
+            const hint = hintNavigation(prompt.count, bytesAt(g.labels, 80), bytesAt(g.labels.add(80), 80));
             this.sendPick(prompt.id, hint ? 0 : Math.min(parseInt(this.testVote, 10) || 0, prompt.count - 1));
         }
     },

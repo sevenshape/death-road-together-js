@@ -1,5 +1,29 @@
 # Where we left off
 
+**2026-12-08: the translation (i18n), ported from dr2c-mod-loader; protocol 23** (https://github.com/sevenshape/dr2c-mod-loader
+at e476cad: build-df.js, its i18n words, its lang.json hooks on the Windows path). Owner's choices: the
+translation stays out of the repo (made locally, `npm run build:i18n -- --zh ... --strings ...`); scripts
+first, then the game's own strings; a setting (`Language=zh` under `[Display]` in `online-ui.ini`), English
+by default; perk / trait names stay English (no `--lang` identity). `utils/build-i18n.js`: the same output as
+the mod loader's tool on the same scripts (323 files, 10100 zh entries; only cyoa.df differs, by intent: its
+`choice-card` names a card's word from the English via `i18n.source`), plus `manifest.json` (source hashes)
+and `zh.strings.json`. `src/modules/i18n.js`: the redirect of `file_data_path` / `file_open_data_read` to
+`Online Mod\i18n\deathforth` for scripts whose GameCache copy matches the manifest; the words at each
+`forth_init`; the lang.json hooks at this exe's addresses (the mod loader's symbols +0x240 at >= 0x474840,
++0x40 from 0x472BB0), each checked by its first bytes. `vote-flow.js`: an event's text and choices go to the
+guests as whole UTF-8 characters (the colour codes still dropped), the guest keeps them as bytes: before,
+a Chinese host's events reached guests as punctuation and blank buttons. That's a validation change, so
+protocol 23. Test switch `DRTC_TEST_LANGUAGE`. `tests/i18n.test.js` (41 checks).
+Tested (scratch bench, fake Steam): one copy in Chinese: CYOA pages with colours and names, the quit dialog,
+206 scripts redirected, the words at the first boot and the run's rebuild; English default unchanged. Two
+copies in Chinese: weapon names, the stats, the death screen (你已经死了), ~0.5-1.2 ms a frame, 60 FPS.
+Chinese host + English guest: the guest shows the host's Chinese event (after the vote-flow fix), no errors.
+Gaps: the feature pack's title menu (its labels rewritten each frame), this mod's own labels (RESTART RUN,
+SPECTATING...), the mod loader's own Chinese additions (`nothing`, `NONE`, `LOOT in the car`: honoured if a
+strings file has them), 1321 of 10100 script blocks untranslated (feature-pack / online text), the event
+buttons on the guest not seen in a screenshot (tested in Node), no Chinese text input; a Gadget that loads
+late shows an English title until the first run.
+
 **2026-12-08: UTF-8 text on screen, ported from dr2c-mod-loader** (https://github.com/sevenshape/dr2c-mod-loader
 at e476cad, its Windows path; the UTF-8 code came in its 7833407). `src/modules/unicode-text.js` (CModule):
 the font (`Online Mod/overlay/unicode-font.png`, Fusion Pixel Font by TakWolf, SIL OFL 1.1, in the overlay

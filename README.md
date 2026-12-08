@@ -35,6 +35,10 @@ development setup (see *For developers*). Everyone in a lobby needs the same ver
 
 **Names in any language.** Steam names and text in Chinese, Japanese, Cyrillic or accented Latin show on screen (from a 12 px pixel font); emoji show as `?`.
 
+**Chinese (optional).** The game's text in Chinese, from a translation you make on your own PC (it isn't
+shipped): see "Translation" in `docs/js-host.md`, then set `Language=zh` under `[Display]` in
+`online-ui.ini` in the save folder. English stays the default.
+
 ## For developers
 
 The layout follows [dr2c-mod-loader](https://github.com/sevenshape/dr2c-mod-loader): `index.js` is the entry,
@@ -50,7 +54,7 @@ The layout follows [dr2c-mod-loader](https://github.com/sevenshape/dr2c-mod-load
 - `tests/`: unit and protocol tests (`npm test`), and a bench that runs 2-4 copies on one PC as different
   fake Steam users (`tests/fake_steam`, `tests/two_copies.ps1`, `npm run bench -- <options>`).
 - `utils/`: `run.js` (the dev runner: `npm run dev` puts this repo's `Online Mod` into the game folder, found in Steam or `-- -t <folder>`, and starts it online), `pack.py` (`npm run build:package --
-  <version> --gadget <dll>` makes `Online-Mod.zip`), `test.js` (`npm test`).
+  <version> --gadget <dll>` makes `Online-Mod.zip`), `test.js` (`npm test`), `build-i18n.js` (`npm run build:i18n`: a translation, made locally).
 
 ```
 npm install          # also installs frida-tools with pipx (frida-compile)
