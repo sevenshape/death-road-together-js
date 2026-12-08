@@ -430,6 +430,24 @@ loaded; its `GetProcAddress("dr_online_*")` lookups come after the core started 
 launcher) the bridge still loads the Gadget and the first frame starts the core. Bench: `tests/two_copies.ps1 ... -Gadget <gadget.dll>` (the
 default mode; `-Frida <repo>` uses the dev runner).
 
+## UTF-8 text
+
+`src/modules/unicode-text.js` draws text with multi-byte UTF-8 characters (Chinese, Japanese, Cyrillic,
+accented Latin: the Basic Multilingual Plane; emoji and other 4-byte characters as `?`), ported from
+[dr2c-mod-loader](https://github.com/sevenshape/dr2c-mod-loader) at e476cad (its Windows path). The font is
+`Online Mod/overlay/unicode-font.png` (Fusion Pixel Font by TakWolf, SIL OFL 1.1:
+`unicode-font.LICENSE.txt`), loaded into atlas 15 after the game's first atlas upload. In C (a CModule):
+the string drawing, `text_w`, the scaled string width and `wrap_text_ex` count a character by its advance
+(5 below U+1100 and for halfwidth katakana, else 8); strings without multi-byte characters go to the game's
+functions unchanged. A byte count that ends inside a character draws up to it, and `main-menu.js` measures
+a button label by characters, so labels are cut and scroll between characters. Off:
+`DRT_NATIVE_MODULES=UnicodeText`; without the font the game draws as before.
+Steam names reach the lobby cards (`lobby-frame.js`) and the script's string slots (`vm.js`) as UTF-8, cut
+at a character boundary, with control and private-use characters (the game's colour codes) as `?`.
+Test switch `DRTC_TEST_PERSONAS="<name>=<shown>,..."` (percent-encoded, e.g. `Tester%202=%E7%8E%A9%E5%AE%B6`):
+those Steam names are shown as the others (a fake Steam's names as non-ASCII ones).
+Limits: the feature pack's DLL (its own slot-36 handler, used when main-menu.js isn't) still measures labels
+byte by byte, so its labels are cut early (no stray bytes are drawn), and the main-menu A/B\n(`DRTC_TEST_MAIN_MENU=1`/`2`) differs from it on non-ASCII labels; characters beyond U+FFFF are `?`.
 ## Files
 
 - `index.js`: entry (at the root, as in dr2c-mod-loader). `src/drmod.js`: the feature pack's `.drmod` on the stock exe, put in at process start (step 47; for now from a copy of the pack's exe, DRTC_TEST_DRMOD_FROM; tested by `tests/drmod.test.js`). `src/host.js`: the hooks above. `src/native.js`: `dr_online.dll` exports.
@@ -440,12 +458,12 @@ default mode; `-Frida <repo>` uses the dev runner).
   vote settings. `src/modules/title-layout.js`: the title screen's layout and KICK. `src/modules/run-ui.js`: the road
   pause, the run's end and restart, the settings tabs. `src/modules/mission-panel.js` and
   `mission-panel-rest.js`: the mission panel. `src/modules/vote-ui.js`: the vote's tick and buttons.
-  `src/modules/text-size.js`: the text size. `src/modules/sync.js`: the sound and light syncs.
+  `src/modules/text-size.js`: the text size. `src/modules/unicode-text.js`: UTF-8 text on screen (see below). `src/utf8.js`: UTF-8 bytes and strings (tested by `tests/utf8.test.js`). `src/modules/sync.js`: the sound and light syncs.
   `src/modules/characters.js`: characters and the cosmetics catalog. `src/modules/party-words.js`: the
   lobby's script words. `src/modules/picker.js`: the character picker and the run's setup.
   `src/modules/lobby-frame.js`: the title's lobby frame, cards and bots. `src/modules/progression.js`:
   unlocks and shared progress. `src/modules/crew.js`: the road crew roster. `src/modules/rare-library.js`: the rare library. `src/modules/rare-collection.js`: the rare collection (the feature pack's `dr_party_*` exports and its save file; tested by `tests/rare-collection.test.js`). `src/modules/recruit.js`: the recruit words (the next recruit's perk / trait, its queue file, a rare perk's description; tested by `tests/recruit.test.js`); `src/modules/recruit-text.js`: the description texts (the feature pack's). `src/modules/rare-words.js`: the apply / import-event / capture words (a rare's perk or trait on a character, its event word). `src/modules/cheat-words.js`: the cheats feature's mission-time hold and picker-grid words (tested by `tests/cheat-words.test.js`). `src/modules/qa-words.js`: the feature pack's test / QA words, its QA file runner and log lines (tested by `tests/qa-words.test.js`). `src/modules/no-dll.js`: with no dr_rare_unlocks.dll in the install, its part after each VM boot (features off, the word modules wired, the QA words; step 46). `src/modules/main-menu.js`: the main-menu feature's dispatch handlers (the alternate title menu's pointer, keyboard use and selects, and its button labels: text size, cut, scrolling; tested by `tests/main-menu.test.js`). `src/modules/rare-rewards.js`: the rare-rewards feature's dispatch handlers (a character wearing collected rares' parts, as the game's drawing, sprite and character-maker functions see it, the maker's arrows stepping through them, a rare's perk / trait in the maker's lists with its gold frame and description, the maker's picker label and the grid it opens; tested by `tests/rare-rewards.test.js`); `src/modules/picker-names.js`: the picker's name and sprite tables (the feature pack's); `src/modules/cheats.js`: the cheats feature's dispatch handlers, part 1 (a joining survivor: the rare collect and the one-use next-survivor perk / trait; the held mission time; tested by `tests/cheats.test.js`); `src/modules/grid-screen.js`: the cheats feature's picker-grid screen (its cells, scrollbar, hover panel and keys; tested by `tests/grid-screen.test.js`); `src/rare-init.js`: the one hook after `dr_rare_init` those handler modules share. `src/modules/mission-send.js`: the host's mission send. `src/modules/mission-receive.js`: the mission's packets and the seat tick. `src/modules/mission-tick.js`: the mission's per-frame work.
-- `package.json`: the npm scripts (build, test, dev, bench, build:package). `utils/run.js`: dev runner.
+- `package.json`: the npm scripts (build, test, dev, bench, build:package). `utils/run.js`: dev runner (it copies `Online Mod`'s files in Git and the new ones Git doesn't ignore).
   `utils/pack.py`: the package. `utils/test.js`: runs the tests. `jsconfig.json` / `tsconfig.json`: editor
   types (`@types/frida-gum`). `cliff.toml`: git-cliff, for `CHANGELOG.md`.
 - Production: `src/host.js` (answers the bridge's lookups), `utils/pack.py --gadget`,

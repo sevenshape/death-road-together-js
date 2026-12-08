@@ -39,6 +39,7 @@ game_b/
 !/tests/cheats.test.js
 !/tests/grid-screen.test.js
 !/tests/drmod.test.js
+!/tests/utf8.test.js
 !/tests/two_copies.ps1
 !/tests/fake_steam/
 !/tests/fake_steam/*.cpp
@@ -68,6 +69,8 @@ game_b/
 !/Online Mod/overlay/script-edits.json
 !/Online Mod/overlay/party.df
 !/Online Mod/overlay/online.df
+!/Online Mod/overlay/unicode-font.png
+!/Online Mod/overlay/unicode-font.LICENSE.txt
 !/Online Mod/config/
 !/Online Mod/config/access.example.ini
 !/Online Mod/tests/

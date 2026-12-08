@@ -63,7 +63,7 @@ class MissionTick {
         const env = n => win.getEnv(n);
         this.test = { killGuest: env('DRTC_TEST_KILL_GUEST'), killHost: env('DRTC_TEST_KILL_HOST'), say: env('DRTC_TEST_SAY'),
             carPick: env('DRTC_TEST_CAR_PICK'), walk: env('DRTC_TEST_GUEST_WALK'), melee: env('DRTC_TEST_GUEST_MELEE') !== null };
-        if (this.test.say) this.sayText = Memory.allocAnsiString(this.test.say);
+        if (this.test.say) this.sayText = Memory.allocUtf8String(this.test.say);
     }
     tick() {}
 

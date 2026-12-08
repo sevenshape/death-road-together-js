@@ -7,7 +7,7 @@
 //
 // The game: -t, else (as the mod loader) Death Road to Canada in Steam (the registry's Steam folder and its
 // other library folders), else a file picker for prog.exe.
-// Default: copies this repo's `Online Mod` (its files in Git; the overlay's hashes in overlay-manifest.json
+// Default: copies this repo's `Online Mod` (its files in Git and the new ones Git doesn't ignore; the overlay's hashes in overlay-manifest.json
 // recomputed, the version "<package.json's>-dev") into <game folder>\Online Mod, keeping what's already there
 // (config, Profile, GameCache), and runs its "Launch Online.ps1 -Windowed -NoCloud -Frida <repo>": the game is
 // copied into Online Mod\GameCache and made online there (the game's own files stay as they are), saves go to
@@ -107,7 +107,8 @@ function runOnline(game, prepareOnly) {
     const repo = path.resolve(__dirname, '..');
     say(`[run] game: ${game}`);
     const dest = path.join(game, 'Online Mod');
-    const files = execFileSync('git', ['ls-files', '-z', '--', 'Online Mod'], { cwd: repo, encoding: 'utf8' })
+    // (Git's files and the new ones it doesn't ignore: .gitignore is a whitelist)
+    const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', 'Online Mod'], { cwd: repo, encoding: 'utf8' })
         .split('\0').filter(Boolean);
     if (!files.length) throw new Error('no Online Mod files in Git');
     for (const f of files) {

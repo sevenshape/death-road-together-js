@@ -29,6 +29,7 @@
 const log = require('../log');
 const { afterRareInit } = require('../rare-init');
 const win = () => require('../win32');
+const utf8 = require('../utf8');
 
 const A = {
     screen: 0x4069e0, hit: 0x431460, glyphs: 0x406930,
@@ -133,15 +134,30 @@ class MenuLogic {
         try { return this.span(font, s, n, align, effect); } finally { E.setF64(A.scaleX, x); E.setF64(A.scaleY, y); }
     }
 
-    // a run of characters' x positions (w[0] = 0, w[i] the right edge of the i-th), or null if one has no glyph
+    // a run of characters' x positions (w[0] = 0, w[i] the right edge of the i-th), or null if one has no glyph.
+    // While unicode-text.js draws UTF-8 (not the DLL's way: it counts each byte), a multi-byte character is one
+    // glyph: its bytes all end at its right edge, and w.mid[i] marks the counts inside it (no cut or scroll there)
     widths(font, s, n, scale) {
         const E = this.env, first = E.u32(font + 4), count = E.u32(font + 8), g = E.glyphs(E.u32(font)) >>> 0;
         if (!g || !count) return null;
+        const glyph = c => c < 0x20 || ((c - first) >>> 0) >= count ? -1 : E.u16(g + (c - first) * 32 + 0xc) * scale;
+        const b = utf8.font.ready ? E.bytes(s, n) : null;
         const w = new Array(n + 1); w[0] = 0;
-        for (let i = 1; i <= n; i++) {
-            const c = E.u8(s + i - 1);
-            if (c < 0x20 || ((c - first) >>> 0) >= count) return null;
-            w[i] = w[i - 1] + E.u16(g + (c - first) * 32 + 0xc) * scale;
+        for (let i = 1; i <= n;) {
+            const c = E.u8(s + i - 1), ch = b && c >= 0x80 ? utf8.charAt(b, i - 1, n) : null;
+            if (ch && ch.kind) {
+                const a = ch.kind === 1 ? utf8.advance(ch.cp) * scale : glyph(0x3f);
+                if (a < 0) return null;
+                for (let k = 0; k < ch.n; k++) w[i + k] = w[i - 1] + a;
+                w.mid = w.mid || [];
+                for (let k = 0; k < ch.n - 1; k++) w.mid[i + k] = true;
+                i += ch.n;
+                continue;
+            }
+            const a = glyph(c);
+            if (a < 0) return null;
+            w[i] = w[i - 1] + a;
+            i++;
         }
         return w;
     }
@@ -177,7 +193,7 @@ class MenuLogic {
         }
         // cut: the most whole characters that fit
         let k = n;
-        while (w[k] > room) {
+        while (w[k] > room || (w.mid && w.mid[k])) {
             if (k <= 1) { this.path('36 nothing fits'); E.setF64(A.textX, x0); return 0; }
             k--;
         }
@@ -227,6 +243,7 @@ function scrollPlan(w, n, elapsed, room, dots, unit) {
     const lp = leftDots ? dots : 0, rp = rightDots ? dots : 0;
     let first = 0;
     while (first < n && lp + off > w[first]) first++;
+    while (first < n && w.mid && w.mid[first]) first++; // (not inside a UTF-8 character)
     let last = n;
     if (first < n) {
         const limit = off + room - rp;

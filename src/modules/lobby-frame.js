@@ -15,23 +15,23 @@ const win = require('../win32');
 const { occupied, isBot, editable } = require('./party-words');
 const { applyCharacter, engineValid, IMAGE_BYTES } = require('./characters');
 const draw = require('../draw');
+const utf8 = require('../utf8');
 
 const Type = { Activity: 8 }; // protocol.js (checked by tests/protocol.test.js)
 const Road = { Unavailable: 0, Driving: 1, Paused: 2 }; // the core's RoadState (native.js)
 const EDITOR_SCREEN = 0x4d1270, TURTLE = 0x4d10c0, TURTLE_BYTES = 96, PORTRAIT_RECORD = 255;
 const BUTTON_DEFAULT = 0x47acf0;
 
-// party_game.h portable_text, on bytes: up to n-1 of them, anything not plain becomes ?
-function portable(bytes, n) {
-    let out = '';
-    for (let i = 0; i + 1 < n && i < bytes.length && bytes[i]; i++) { const c = bytes[i]; out += (c >= 32 && c <= 126 && c !== 34 && c !== 92 && c !== 36) ? String.fromCharCode(c) : '?'; }
-    return out;
-}
+// party_game.h portable_text, on UTF-8 bytes (a Steam name; unicode-text.js draws the Basic Multilingual Plane):
+// the characters, with control ones, those beyond the plane and " \ $ as ?
+function portable(bytes) { return utf8.drawable(utf8.decode(bytes), '"\\$'); }
 const upper = s => s.replace(/[a-z]/g, c => c.toUpperCase()); // (uppercase_title_label: a-z only)
-// the two labels of a seat's card, as party_frame writes them
+// the two labels of a seat's card, as party_frame writes them: UTF-8 bytes (with the 0) for the 48- and
+// 32-byte label buffers; the name's first 15 characters, cut at a character
 function seatLabels(i, nickBytes, name) {
-    const nick = portable(nickBytes, 20);
-    return { name: upper(`${i ? 'BUDDY' : 'LEADER'} ${i + 1}  ${nick.slice(0, 15)}`).slice(0, 47), character: upper((name || '?').slice(0, 17)) };
+    const nick = Array.from(portable(nickBytes)).slice(0, 15).join('');
+    const label = (s, n) => [...utf8.fit(s, n - 1), 0];
+    return { name: label(upper(`${i ? 'BUDDY' : 'LEADER'} ${i + 1}  ${nick}`), 48), character: label(upper(Array.from(name || '?').slice(0, 17).join('')), 32) };
 }
 
 class LobbyFrame {
@@ -262,7 +262,7 @@ class LobbyFrame {
     nickBytes(p, i) {
         if (occupied(p, i)) {
             const s = this.core.persona(this.words.seatPtr(i).readU64()), out = [];
-            for (let k = 0; k < 19; k++) { const c = s.add(k).readU8(); if (!c) break; out.push(c); }
+            for (let k = 0; k < 127; k++) { const c = s.add(k).readU8(); if (!c) break; out.push(c); } // (a Steam name: up to 128 bytes)
             return out;
         }
         return Array.from(isBot(p, i) ? 'BOT' : 'EMPTY', ch => ch.charCodeAt(0));
@@ -271,8 +271,8 @@ class LobbyFrame {
         const t = this.titleRefs, p = this.words.picture();
         for (let i = 0; i < 4; i++) {
             const labels = seatLabels(i, this.nickBytes(p, i), this.seatCharacter(i).readCString());
-            t.nameLabels.add(48 * i).writeAnsiString(labels.name);
-            t.characterLabels.add(32 * i).writeAnsiString(labels.character);
+            t.nameLabels.add(48 * i).writeByteArray(labels.name);
+            t.characterLabels.add(32 * i).writeByteArray(labels.character);
         }
     }
     buttonLabels(l) {

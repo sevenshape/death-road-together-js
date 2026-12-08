@@ -5,6 +5,8 @@
 //   find(name)         the word's entry, or null
 //   pushString(vm, s)  leaves a string on the stack (the VM keeps the pointer: reuse a per-word buffer)
 
+const utf8 = require('./utf8');
+
 const VM = ptr(0xa3fb20);
 const defineWord = new NativeFunction(ptr(0x4242a0), 'pointer', ['pointer', 'pointer', 'pointer', 'int'], 'mscdecl');
 const evalText = new NativeFunction(ptr(0x48fb60), 'void', ['pointer'], 'mscdecl');
@@ -21,7 +23,7 @@ function define(name, fn) {
 }
 
 function evaluate(text) {
-    evalText(Memory.allocAnsiString(text));
+    evalText(Memory.allocUtf8String(text)); // (UTF-8, as the .df files)
 }
 
 function find(name) {
@@ -32,9 +34,9 @@ function find(name) {
 // A fixed buffer per caller, like the C++ side's static char arrays.
 class StringSlot {
     constructor(size = 256) { this.size = size; this.mem = Memory.alloc(size); keep.push(this.mem); }
+    // UTF-8 (unicode-text.js draws it; Steam names), cut at a character to fit; control characters become ?
     push(vm, text) {
-        const ascii = String(text).replace(/[^\x20-\x7e]/g, '?').slice(0, this.size - 1);
-        this.mem.writeAnsiString(ascii);
+        this.mem.writeByteArray([...utf8.fit(utf8.drawable(text), this.size - 1), 0]);
         pushStr(vm, this.mem);
     }
 }

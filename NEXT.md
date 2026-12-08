@@ -1,5 +1,24 @@
 # Where we left off
 
+**2026-12-08: UTF-8 text on screen, ported from dr2c-mod-loader** (https://github.com/sevenshape/dr2c-mod-loader
+at e476cad, its Windows path; the UTF-8 code came in its 7833407). `src/modules/unicode-text.js` (CModule):
+the font (`Online Mod/overlay/unicode-font.png`, Fusion Pixel Font by TakWolf, SIL OFL 1.1, in the overlay
+manifest) in atlas 15; the string drawing borrows unused single-byte glyphs for the multi-byte characters;
+`text_w`, the scaled width and `wrap_text_ex` count characters by their advance. Changed from the mod loader:
+advance 5 for characters below U+1100 and halfwidth katakana (8 spaced Latin and Cyrillic out), a count
+cut inside a character draws up to it (the labels showed stray bytes as junk glyphs), the slot-36 label cut
+in `main-menu.js` measures characters (`utf8.js`: font.ready / advance / charAt), so labels are cut and
+scroll between characters. Not ported: the mod loader's mobile paths, its translation (`.df` i18n) build.
+Names: `lobby-frame.js` (cards) and `vm.js` (StringSlot) pass UTF-8, cut at a character boundary, control
+and private-use characters as `?` (`src/utf8.js`, `tests/utf8.test.js`). `utils/run.js` copies the new
+`Online Mod` files Git doesn't ignore too. Test switch `DRTC_TEST_PERSONAS` (Steam names shown as others).
+Tested (one copy, `-NoHost`, scratch bench, no Steam client): the font loads after the main atlas upload;
+a cyoa page in Chinese / Japanese / Cyrillic / Ölçü / emoji draws, wraps between characters and centres;
+ASCII drawing unchanged; lobby cards with long names (temporary, in a scratch build) cut whole characters
+and the hovered one scrolls; ~0.15-0.7 ms a frame. Not tested: `DRTC_TEST_PERSONAS` in a two-copy lobby
+(the fake Steam needs the Steam client running), the main-menu A/B on non-ASCII labels (differs from the
+DLL, which counts bytes; with the DLL's own slot 36 labels are cut early, no junk).
+
 **2026-12-08: the repo's layout follows dr2c-mod-loader (owner's choice, fully).** `frida/src/index.js` ->
 `index.js`, the rest of `frida/src/` -> `src/`, `frida/tools/spawn.py` -> `utils/spawn.py`, `tools/package.py`
 -> `utils/pack.py`, `frida/README.md` -> `docs/js-host.md`; `package.json` at the root with npm scripts (build,

@@ -33,6 +33,8 @@ development setup (see *For developers*). Everyone in a lobby needs the same ver
 
 ![The d20 tie-break](docs/images/d20.png)
 
+**Names in any language.** Steam names and text in Chinese, Japanese, Cyrillic or accented Latin show on screen (from a 12 px pixel font); emoji show as `?`.
+
 ## For developers
 
 The layout follows [dr2c-mod-loader](https://github.com/sevenshape/dr2c-mod-loader): `index.js` is the entry,
@@ -66,4 +68,4 @@ from Frida's releases) for packaging. Only the test-only fake Steam (`tests/fake
 
 ## License
 
-The code is under the [PolyForm Noncommercial License 1.0.0](LICENSE). Its artwork, audio and other non-code material are all rights reserved. The game and its files belong to their owners.
+The code is under the [PolyForm Noncommercial License 1.0.0](LICENSE). Its artwork, audio and other non-code material are all rights reserved. The game and its files belong to their owners. The exception is `Online Mod/overlay/unicode-font.png`: it is derived from [Fusion Pixel Font](https://github.com/TakWolf/fusion-pixel-font) by TakWolf (via [dr2c-mod-loader](https://github.com/sevenshape/dr2c-mod-loader)) and stays under the SIL Open Font License 1.1 (`Online Mod/overlay/unicode-font.LICENSE.txt`).

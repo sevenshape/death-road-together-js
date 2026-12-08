@@ -437,7 +437,24 @@ class SteamLayer {
     persona(id) {
         if (!this.available || id.equals(ZERO)) return this.emptyStr;
         const v = id.equals(this.selfId) ? this.api.ownName(this.friends) : this.api.friendName(this.friends, id);
-        return v.isNull() ? this.emptyStr : v;
+        return v.isNull() ? this.emptyStr : this.testPersona(v);
+    }
+    // test: DRTC_TEST_PERSONAS="Tester 2=%E7%8E%A9%E5%AE%B6,..." shows a Steam name (the fake Steam's) as another
+    // (percent-encoded UTF-8), for non-ASCII names on the bench
+    testPersona(v) {
+        if (this.personas === undefined) {
+            this.personas = null;
+            const spec = require('./win32').getEnv('DRTC_TEST_PERSONAS');
+            if (spec) {
+                this.personas = new Map();
+                for (const item of spec.split(',')) {
+                    const at = item.indexOf('=');
+                    if (at > 0) this.personas.set(decodeURIComponent(item.slice(0, at)), Memory.allocUtf8String(decodeURIComponent(item.slice(at + 1))));
+                }
+                log.info(`test: ${this.personas.size} Steam names shown as others`);
+            }
+        }
+        return this.personas && this.personas.get(v.readUtf8String()) || v;
     }
     isFriend(id) { return this.available && !id.equals(ZERO) && this.api.relationship(this.friends, id) === 3 ? 1 : 0; }
     friendCount() { return this.available ? this.api.friendCount(this.friends, 4) : 0; } // k_EFriendFlagImmediate
