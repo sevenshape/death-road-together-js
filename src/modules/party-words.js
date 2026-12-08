@@ -16,19 +16,33 @@ const vm = require('../vm');
 const win = require('../win32');
 const { guestRule } = require('./lobby-rules');
 const { describe, engineValid } = require('./characters');
+const { charAt, decode } = require('../utf8');
 
 const Type = { Award: 9 }; // protocol.js (checked by tests/protocol.test.js)
 const MODE_COUNT = 0x7d1980, MODE_TABLE = 0x7ceda0, MODE_BYTES = 0x138, MODE_LOCKED = 0x130, MODE_SELECTED = 0xa3f6b8;
 const TITLE_SCREENS = [0x4d147c, 0x4d145c];
 const NAME = 0; // Character.name: the first field
 
-// party_game.h game_mode_name, from the entry's bytes (the colour codes left out)
+// party_game.h game_mode_name, from the entry's bytes (the colour codes left out), and UTF-8: a translated
+// name's whole characters are kept (i18n.js). The text is its bytes, one char each (labelBytes writes them).
 function modeName(entry, locked, cap = 64) {
-    let out = '';
-    for (let k = 0; k < 40 && entry[k] && out.length + 1 < cap; k++) if (entry[k] >= 32 && entry[k] < 127) out += String.fromCharCode(entry[k]);
+    let out = '', end = 0;
+    while (end < 40 && end < entry.length && entry[end]) end++;
+    for (let k = 0; k < end && out.length + 1 < cap;) {
+        const c = entry[k];
+        if (c < 0x80) { if (c >= 32 && c < 127) out += String.fromCharCode(c); k++; continue; }
+        const ch = charAt(entry, k, end);
+        if (ch.kind === 1) {
+            if (out.length + ch.n + 1 > cap) break;
+            out += String.fromCharCode(...entry.slice(k, k + ch.n));
+        }
+        k += ch.n;
+    }
     if (locked && out.length + 10 < cap) out += ' (LOCKED)';
     return out;
 }
+// such a byte string as text (for the log and the status line)
+const textOf = s => decode(Uint8Array.from(s, c => c.charCodeAt(0)));
 
 // party_game.h's seat rules, on a plain picture of the party: seats [{id (BigInt), named}], lobby (BigInt),
 // hosting, partyActive, local (local_slot)
@@ -186,7 +200,7 @@ class PartyWords {
         if (!e || (!l.lobby.equals(0) && !l.hosting)) return 0;
         if (e.add(MODE_LOCKED).readS32()) { this.core.setStatus('That mode is locked: win the modes it needs first.'); return 0; }
         ptr(MODE_SELECTED).writeS32(i);
-        const name = this.modeName(i);
+        const name = textOf(this.modeName(i));
         if (!l.lobby.equals(0)) {
             const t = `Game mode: ${name}. Ready up to start.`;
             this.core.setStatus(t); this.core.log(t); vm.evaluate('dr-online-status topmsg');
@@ -225,8 +239,8 @@ class PartyWords {
             if (i >= 0 && i < 96) { const c = this.g.custom(i + 2); if (this.customValid(c)) return c.add(28); }
             return this.put('');
         }
-        if (op === 8) return this.put(this.modeName(i));
-        if (op === 9) return this.put(this.modeName(ptr(MODE_SELECTED).readS32()));
+        if (op === 8) return this.putBytes(this.modeName(i));
+        if (op === 9) return this.putBytes(this.modeName(ptr(MODE_SELECTED).readS32()));
         if (op === 6 && this.core.modules.Progression) return this.core.modules.Progression.warningLabel();
         const lib = this.core.modules.RareLibrary;
         if (op === 3 && lib && this.core.modules.Characters) { // a library entry's name
@@ -255,6 +269,7 @@ class PartyWords {
         return engineValid(describe(src, image, false, chars.env()), chars.env());
     }
     put(text) { this.text.writeAnsiString(String(text).slice(0, 127)); return this.text; }
+    putBytes(s) { this.text.writeByteArray([...Uint8Array.from(s.slice(0, 127), c => c.charCodeAt(0)), 0]); return this.text; }
 }
 
 module.exports = { PartyWords, modeName, occupied, isBot, editable, Type };

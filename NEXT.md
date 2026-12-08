@@ -12,8 +12,9 @@ and `zh.strings.json`. `src/modules/i18n.js`: the redirect of `file_data_path` /
 `forth_init`; the lang.json hooks at this exe's addresses (the mod loader's symbols +0x240 at >= 0x474840,
 +0x40 from 0x472BB0), each checked by its first bytes. `vote-flow.js`: an event's text and choices go to the
 guests as whole UTF-8 characters (the colour codes still dropped), the guest keeps them as bytes: before,
-a Chinese host's events reached guests as punctuation and blank buttons. That's a validation change, so
-protocol 23. Test switch `DRTC_TEST_LANGUAGE`. `tests/i18n.test.js` (41 checks).
+a Chinese host's events reached guests as punctuation and blank buttons (a validation change: protocol 23). `party-words.js`: the PICK A
+GAME MODE page's mode names keep their UTF-8 (before, translated names came out empty: no mode choices,
+only OK). Test switch `DRTC_TEST_LANGUAGE`. `tests/i18n.test.js` (41 checks).
 Tested (scratch bench, fake Steam): one copy in Chinese: CYOA pages with colours and names, the quit dialog,
 206 scripts redirected, the words at the first boot and the run's rebuild; English default unchanged. Two
 copies in Chinese: weapon names, the stats, the death screen (你已经死了), ~0.5-1.2 ms a frame, 60 FPS.
