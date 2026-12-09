@@ -413,6 +413,13 @@ Or run a copy that already has Online Mod (`-NoCloud`: no Steam Cloud transfer):
 & "<test copy>\Online Mod\Launch Online.ps1" -Windowed -Frida "<repo>"
 ```
 
+GameCache never has the feature pack's `dr_rare_unlocks.dll` (since 2026-12-09; no switch brings it back):
+the stock runtime recipe (`overlay/stock-runtime.json`) no longer makes it, the old `r5-bridge.dll` is gone
+from the overlay, and a main mod install's own copy is left out. `no-dll.js` does its part, the feature
+pack's features are off and the run's menu has no wrench button. The alternate title menu stays: `no-dll.js`
+writes the flags the DLL writes with no feature files (0x40000001) and `main-menu.js` puts its four handlers
+in `.drmod`'s dispatch table itself.
+
 `-Frida` makes the launcher start the game through `utils/run.js`, which injects `dist/main.js` before
 the game's first instruction. Logs: `online-js.log` next to `online.log`
 (`<test copy>\Online Mod\Profile\.madgarden\DR2C`), and the runner's console.
@@ -431,8 +438,8 @@ game suspended, loads `dr_online.dll` into it and resumes it once the script is 
 before the game's first instruction and the core starts at the VM's first boot (Steam is taken up once
 the game has initialized it). The feature pack's own `LoadLibrary` of `dr_online.dll` then finds it
 loaded; its `GetProcAddress("dr_online_*")` lookups come after the core started and get nothing
-(answering late lookups made it reopen the host's road panel in a loop). Without Start Game.ps1 (an older
-launcher) the bridge still loads the Gadget and the first frame starts the core. Bench: `tests/two_copies.ps1 ... -Gadget <gadget.dll>` (the
+(answering late lookups made it reopen the host's road panel in a loop). Since 2026-12-09 GameCache has
+no feature pack DLL, so Start Game.ps1 is the only loader of the Gadget. Bench: `tests/two_copies.ps1 ... -Gadget <gadget.dll>` (the
 default mode; `-Frida <repo>` uses the dev runner).
 
 ## UTF-8 text

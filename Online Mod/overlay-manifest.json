@@ -9,9 +9,8 @@
     "addon": "6dfabe73d4f252aeb7c2265fc74627346e1a5bba2b03d818f61004a0482db5ad"
   },
   "files": {
-    "r5-bridge.dll": "a7563479c42597f117d8fa8ad2b2eaa2d4a468be54ee0f2a354ba4887c4e513f",
     "script-edits.json": "6990201ab196265e7e4afa244f3e1295e340d9d1208643ad879f215bd5d77234",
-    "stock-runtime.json": "05e666b5e59d21175c5800181ba6ee4d9c64aeef3457898ae6d0fbc2bc4ae972",
+    "stock-runtime.json": "17d75a106c9f92bd6edd69514e4ae93a33739f0929577060f24b33b2bc467795",
     "vanilla-files.json": "2287bcbc86c2f018739ed4ae508fcda6ff40f5ceaf20303bc4e6ddff34125a27",
     "online.df": "057560992773a4ce31b34534f01b04047080b477d456d91ba407e17cb13aaa0f",
     "party.df": "5a0fc58057233b83dc80e8f8214fd40a1911344ea90d903f3ef59cbea61f8e60",

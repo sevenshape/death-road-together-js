@@ -7,7 +7,8 @@
 //  - the features: their files (mods/features/<name>.df) only set dr-feature-<name> to 1, and their
 //    handlers (main-menu.js, rare-rewards.js, cheats.js, grid-screen.js, ...) take over the DLL's, so they
 //    need it. Without it every switch goes back to 0 and `.drmod`'s feature flags (0xa60080, 0x3ff until
-//    written) to 0: what the DLL writes with no feature files.
+//    written) to what the DLL writes with no feature files: 0x40000001, main-menu on (the alternate title
+//    menu), with main-menu.js's handlers in its four dispatch slots (0 if they can't go in: the stock title).
 //  - the words: the marker the word modules wait for (dr-rare-refresh-native, the DLL's), then their
 //    wiring at once, before any script can call them (rare-collection.js reads the collection,
 //    recruit.js, rare-words.js, cheat-words.js), qa-words.js's words and, on the first boot, the QA file;
@@ -24,6 +25,7 @@ const FLAGS = ptr(0xa60080);
 const FEATURES = ['main-menu', 'rare-rewards', 'cheats', 'vehicle-seats', 'rare-recruitment', 'mouse-bindings', 'mission-clock',
     'purrmz-cats', 'fullscreen', 'map-builder'];
 const MARKER = 'dr-rare-refresh-native';
+const MENU_FLAGS = 0x40000001; // what the DLL writes with no feature files (seen at dr_rare_init's return)
 
 class NoDll {
     constructor(core) {
@@ -60,7 +62,14 @@ class NoDll {
         }
         const off = FEATURES.map(f => `dr-feature-${f}`).filter(w => v.find(w));
         if (off.length) v.evaluate(off.map(w => `0 to ${w}`).join(' '));
-        this.writeFlags(0);
+        // the alternate title menu, as with the DLL and no feature files: it writes 0x40000001 (main-menu's
+        // bit, and 0x40000000) and leaves the switches at 0; main-menu.js's handlers take its slots
+        let menu = false;
+        if (M.MainMenu) {
+            this.writeFlags(MENU_FLAGS);
+            try { menu = M.MainMenu.withoutDll(); } catch (e) { log.error(`no ${DLL}: main menu failed`, e); }
+        }
+        if (!menu) this.writeFlags(0);
         v.define(MARKER, () => {});
         for (const name of ['RareCollection', 'Recruit', 'RareWords', 'CheatWords']) {
             const m = M[name];

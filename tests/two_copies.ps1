@@ -1,10 +1,8 @@
 ﻿param([int]$Seconds = 40, [int]$Players = 2, [string]$Shots = "", [int]$ShotEvery = 0, [string]$Root = "$HOME\Desktop\projects\online_test",
-      [string]$Keys = "", [string]$HostEval = "", [string]$GuestEval = "", [switch]$SkipTutorial, [switch]$Autoplay, [string]$Env = "", [switch]$NoHost, [string]$Frida = "", [string]$Gadget = "", [string]$Features = "")
+      [string]$Keys = "", [string]$HostEval = "", [string]$GuestEval = "", [switch]$SkipTutorial, [switch]$Autoplay, [string]$Env = "", [switch]$NoHost, [string]$Frida = "", [string]$Gadget = "")
 # NoHost: copy 1 doesn't create a lobby (plain title screens).
-# Features: the feature pack's features switched on in the game copy, "cheats,rare-rewards" (mods/features/<name>.df,
-#   written after the prepare step, which puts the game copy back as it was on the next run).
 # Gadget: a frida-gadget-...-windows-x86.dll (default: $env:DRT_GADGET): the production loading (no runner): it
-#   goes in as dr_online.dll (the bridge loads it) with dr_online.config and dist/main.js as drt-online.js
+#   goes in as dr_online.dll (Start Game.ps1 loads it) with dr_online.config and dist/main.js as drt-online.js
 # Frida: this repo's folder (`npm run bench` passes it): every copy starts under Frida with dist/main.js (the JS host)
 # through utils/run.js (needs `npm install` for the frida Node package; run `npm run build` first).
 # Env: extra variables per copy, "n:NAME=value;n:NAME=value".
@@ -24,7 +22,7 @@ $repo = Split-Path -Parent $PSScriptRoot
 $mod = Join-Path $Root 'Online Mod'
 $state = & (Join-Path $mod 'Launch Online.ps1') -PrepareOnly | ConvertFrom-Json
 $game = $state.Game
-# the JS host: as in production (the Gadget as dr_online.dll, which the bridge loads, running drt-online.js), or
+# the JS host: as in production (the Gadget as dr_online.dll, which Start Game.ps1 loads, running drt-online.js), or
 # with -Frida through the dev runner (no dr_online.dll then); and the fake Steam (the real DLL kept beside it as
 # steam_api_real.dll)
 foreach ($f in 'dr_online.dll', 'dr_online.config', 'drt-gadget.dll', 'drt-gadget.config', 'drt-online.js') { Remove-Item (Join-Path $game $f) -ErrorAction SilentlyContinue }
@@ -40,10 +38,6 @@ if (-not (Test-Path $realApi)) { Copy-Item (Join-Path $game 'steam_api.dll') $re
 Copy-Item (Join-Path $repo 'target\fake_steam\steam_api.dll') (Join-Path $game 'steam_api.dll') -Force
 Get-ChildItem $game -Filter 'fake_steam_*.log' | Remove-Item
 [IO.File]::WriteAllText((Join-Path $game 'deathforth\mods\display.df'), "0 fullscreen`n", [Text.Encoding]::ASCII)
-foreach ($f in @(if ($Features) { $Features -split ',' })) {
-    $dir = Join-Path $game 'deathforth\mods\features'; New-Item -ItemType Directory -Force $dir | Out-Null
-    [IO.File]::WriteAllText((Join-Path $dir "$f.df"), "1 to dr-feature-$f`n", [Text.Encoding]::ASCII)
-}
 $procs = @(); $runners = @()
 for ($n = 1; $n -le $Players; $n++) {
     $prof = Join-Path $Root "profile_$n"

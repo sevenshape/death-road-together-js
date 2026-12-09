@@ -1,5 +1,28 @@
 # Where we left off
 
+**2026-12-09: no dr_rare_unlocks.dll, always (owner: the feature pack's features off, the DLL and the
+logic that turns it on removed, no switch to bring it back).** Removed: `overlay/r5-bridge.dll` (and its
+manifest and `.gitignore` lines), the DLL's entry in `overlay/stock-runtime.json`, the r28-r39 fullscreen
+feature marker in `Sync Online.ps1`, `tests/two_copies.ps1 -Features`. A main mod install's own DLL is left
+out of GameCache too. `no-dll.js` (step 46) does its part; Start Game.ps1 is the only loader of the
+Gadget. The overlay's hashes changed, so an old GameCache is rebuilt on the next start. Tested (scratch
+bench, fake Steam, the Gadget host, two copies; first with the interim `-NoFeatureDll` switch, then the
+final scripts): no DLL in GameCache and none put back on the next start, both copies log
+"no dr_rare_unlocks.dll: its part runs in JS" at each boot, the lobby, the join, the run started, the guest
+draws the host's world over several maps, no errors. Not tested: the run's end; a main mod (r5) install as
+the source. Note: the committed overlay-manifest.json has stale hashes for script-edits.json and party.df
+(from before this change; utils/run.js and utils/pack.py rewrite them).
+  Owner then: the title changed with no DLL (the stock title, news panel). Measured on a scratch copy with
+  HEAD's mod (the DLL, no feature files), at dr_rare_init's return: the DLL writes the flags 0x40000001
+  (main-menu's bit, and 0x40000000), every dr-feature-* switch stays 0, and the struct's tables are .drmod's
+  fixed ones (originals 0xab0ad0, dispatch 0xab04a0, 0xab0b80, 0xab0b90, flags 0xa60080, cell 0xab0a80;
+  [0xab0b80] = the DLL's +0x118f0). Fixed: no-dll.js writes 0x40000001 (0 if the handlers can't go in) and
+  main-menu.js's `withoutDll()` puts its slot 13 / 14 / 35 / 36 handlers in .drmod's dispatch table (checked:
+  the slots hold the originals). With no DLL [0xab0b80] is 0xab0b70 (.drmod's own). Bench (two copies, no
+  DLL): the alternate title on both (the lobby row, the scene, the menu list), the run started, the guest
+  draws the host's world, no errors; `node tests/main-menu.test.js` 50 checks. Not compared: the title
+  scene's details against the DLL's +0x118f0 (its scene, vehicles and colours vary by run anyway).
+
 **2026-12-08: the translation (i18n), ported from dr2c-mod-loader; protocol 23** (https://github.com/sevenshape/dr2c-mod-loader
 at e476cad: build-df.js, its i18n words, its lang.json hooks on the Windows path). Owner's choices: the
 translation stays out of the repo (made locally, `npm run build:i18n -- --zh ... --strings ...`); scripts

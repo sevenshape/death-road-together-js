@@ -298,7 +298,7 @@ class MainMenu {
     dllEnv() {
         const d = () => this.dll;
         return {
-            flags: () => (d() ? d().flags.readU32() : 0), level: () => (d() ? d().base.add(DLL.level).readS32() : 2),
+            flags: () => (d() ? d().flags.readU32() : this.flagsAt ? this.flagsAt.readU32() : 0), level: () => (d() ? d().base.add(DLL.level).readS32() : 2),
             test: () => (d() ? d().base.add(DLL.test).toUInt32() : this.zero.toUInt32()), version: () => (d() ? d().version : 0),
             seatsA: () => (d() ? d().base.add(DLL.seatsA).readU32() : 0), seatsB: () => (d() ? d().base.add(DLL.seatsB).readU32() : 0),
         };
@@ -335,6 +335,29 @@ class MainMenu {
         if (!was.includes('w')) Memory.protect(dispatch, 4 * 40, was);
         if (!this.installed) log.info(`main menu: slots ${SLOTS.join(', ')} in JS (boot ${this.boots})`);
         this.installed = true;
+    }
+
+    // No dr_rare_unlocks.dll (no-dll.js, after each VM boot, once it has written main-menu's flag bit as the DLL
+    // does): .drmod's own tables, at the addresses its dr_rare_init struct gives the DLL (the stock-runtime
+    // build, seen there: originals 0xab0ad0, dispatch 0xab04a0, the cell 0xab0a80, the flags 0xa60080), with
+    // the original handlers in the four slots; these go in their place. False if the slots hold something else.
+    withoutDll() {
+        this.boots++;
+        this.compare = false; this.driving = this.test === 3; // (the A/B needs the DLL)
+        const originals = ptr(0xab0ad0), dispatch = ptr(0xab04a0), cell = ptr(0xab0a80);
+        this.flagsAt = ptr(0xa60080);
+        if (!this.logic) this.setUp(originals, cell);
+        const current = SLOTS.map(i => dispatch.add(4 * i).readPointer());
+        if (SLOTS.some((i, k) => !current[k].equals(this.originalAt[i]) && !current[k].equals(this.callbacks[i]))) {
+            log.warn(`main menu: no DLL, and the dispatch slots hold something unexpected (${current.join(' ')})`); return false;
+        }
+        const range = Process.findRangeByAddress(dispatch), was = range ? range.protection : 'rw-';
+        if (!was.includes('w')) Memory.protect(dispatch, 4 * 40, 'rw-');
+        for (const i of SLOTS) dispatch.add(4 * i).writePointer(this.callbacks[i]);
+        if (!was.includes('w')) Memory.protect(dispatch, 4 * 40, was);
+        if (!this.installed) log.info(`main menu: slots ${SLOTS.join(', ')} in JS, no DLL (boot ${this.boots}; [0xab0b80] ${ptr(0xab0b80).readPointer()})`);
+        this.installed = true;
+        return true;
     }
 
     // the DLL's own text size (+0x18f90, from its per-frame handler: menu-ui.ini, its Options slider, the

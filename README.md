@@ -47,8 +47,8 @@ The layout follows [dr2c-mod-loader](https://github.com/sevenshape/dr2c-mod-load
 - `index.js` and `src/`: the mod itself, in JavaScript (Frida): Steam (`steam.js`), the wire format
   (`protocol.js`), the online core (`native.js`), the lobby, the guest's view, votes, sound, lighting
   (`src/modules/`).
-  In the game it runs inside the Frida Gadget, shipped as `dr_online.dll` (the name the feature pack's
-  bridge loads); see `docs/js-host.md`. No DLL of our own is built.
+  In the game it runs inside the Frida Gadget, shipped as `dr_online.dll` (`Online Mod/Start Game.ps1`
+  loads it); see `docs/js-host.md`. No DLL of our own is built, and the game copy has no feature pack DLL.
 - `Online Mod/`: the in-game installer, launcher and game scripts (`Steam Probe.ps1`: the launcher's Steam
   check and the Steam Cloud transfer). No installer for now (being redone).
 - `tests/`: unit and protocol tests (`npm test`), and a bench that runs 2-4 copies on one PC as different

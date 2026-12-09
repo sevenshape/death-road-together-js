@@ -81,7 +81,7 @@ function Online-Inventory([string]$Root,[switch]$Runtime) {
         }
     }
     if($Runtime){
-        # the JS host: the Frida Gadget as dr_online.dll (the bridge loads it), its config and the script (none
+        # the JS host: the Frida Gadget as dr_online.dll (Start Game.ps1 loads it), its config and the script (none
         # of them in a copy from the repo: the dev runner injects the JS host then)
         $names+='online-content.dat'
         foreach($name in @('dr_online.dll','dr_online.config','drt-online.js')){
@@ -307,25 +307,17 @@ function Sync-OnlineGame([string]$GameFolder,[switch]$Verify,[switch]$Vanilla) {
         $copy=Online-Inventory $stage
         if((Online-Fingerprint $copy) -ne $signature.base){throw 'The main mod changed while being copied. Finish updating it and relaunch.'}
         if($stock){Online-ApplyStockRuntime $stage (Join-Path $payload 'stock-runtime.json')}
-        # r28-r39 select the shared fullscreen implementation by marker before
-        # loading any DLLs. Activate it only in the generated online copy.
-        $modular=Join-Path $stage 'deathforth/mods/modular.df'
-        $fullscreen=Join-Path $stage 'deathforth/mods/features/fullscreen.df'
-        if(!$stock -and (Test-Path -LiteralPath $modular) -and !(Test-Path -LiteralPath $fullscreen) -and
-           [IO.File]::ReadAllText($modular).Contains('dr-feature-fullscreen') -and
-           [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes((Join-Path $stage 'prog.exe'))).Contains("Fullscreen Windowed$([char]0)")){
-            [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($fullscreen))
-            [IO.File]::WriteAllText($fullscreen,"1 to dr-feature-fullscreen`n",$utf8)
-        }
         [IO.File]::WriteAllText((Join-Path $stage 'deathforth\mods\display.df'),'0 fullscreen'+[char]10,$utf8)
         Online-ApplyScripts $stage (Join-Path $payload 'script-edits.json')
-        # the JS host (utils/pack.py): the Frida Gadget as dr_online.dll, which the bridge loads, its config
+        # the JS host (utils/pack.py): the Frida Gadget as dr_online.dll, which Start Game.ps1 loads, its config
         # (dr_online.config: run drt-online.js) and the script; a copy from the repo (npm run dev: node utils/run.js)
         # has none of them: the dev runner injects the JS host then
         foreach($name in @('dr_online.dll','dr_online.config','drt-online.js')){
             if(Test-Path -LiteralPath (Join-Path $payload $name)){[IO.File]::Copy((Join-Path $payload $name),(Join-Path $stage $name))}
         }
-        if($bridge){[IO.File]::Copy((Join-Path $payload 'r5-bridge.dll'),(Join-Path $stage 'dr_rare_unlocks.dll'),$true)}
+        # never the feature pack's dr_rare_unlocks.dll (a main mod install's comes with its files): the JS host
+        # does its part (src/modules/no-dll.js) and the feature pack's features are off
+        Remove-Item -LiteralPath (Join-Path $stage 'dr_rare_unlocks.dll') -ErrorAction SilentlyContinue
         Online-WriteFeatureSettings $stage
         Online-WriteContentCatalog $stage
         $fingerprint=Online-Fingerprint (Online-Inventory $stage -Runtime)
