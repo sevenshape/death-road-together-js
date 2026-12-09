@@ -400,6 +400,11 @@ npm test             # every tests/*.test.js
 npm run dev          # build, then online play (utils/run.js): this repo's Online Mod into the game folder
                      # (found in Steam, or -- -t <folder>), then its launcher with -Frida -NoCloud
                      # (-- --prepare-only: no game; -- --inject-only -t <prog.exe>: only the JS host injected)
+npm run dev -- --standalone --gadget <frida-gadget-...-windows-x86.dll>
+                     # the same Online Mod, with the JS host for the Gadget in its overlay (dist/main.js as
+                     # drt-online.js, the Gadget as dr_online.dll, dr_online.config), and
+                     # "Play Online (dev).cmd" beside prog.exe: the game as npm run dev starts it, without
+                     # Node or this repo (not started; run it again after a build to update)
 ```
 
 Or run a copy that already has Online Mod (`-NoCloud`: no Steam Cloud transfer):

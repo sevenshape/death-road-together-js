@@ -102,8 +102,22 @@ async function gameDir(target) {
     return dir;
 }
 
-// the default: this repo's `Online Mod` into <game>\Online Mod, then its launcher with the dev runner
-function runOnline(game, prepareOnly) {
+// the standalone launcher's file in the game folder (as npm run dev, without Node or this repo)
+const STANDALONE_CMD = 'Play Online (dev).cmd';
+const standaloneCmd = () => [
+    '@echo off',
+    'rem Death Road Together, as `npm run dev` starts it (windowed, online, saves in Online Mod\\Profile, no Steam',
+    'rem Cloud), without Node: the JS host (Online Mod\\overlay\\drt-online.js) runs in the Frida Gadget',
+    'rem (overlay\\dr_online.dll). Made by `npm run dev -- --standalone --gadget <dll>`; run that again to update.',
+    'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0Online Mod\\Launch Online.ps1" -Windowed -NoCloud %*',
+    'if errorlevel 1 pause',
+    '',
+].join('\r\n');
+
+// the default: this repo's `Online Mod` into <game>\Online Mod, then its launcher with the dev runner;
+// standalone (a Gadget DLL): the JS host into its overlay too (as utils/pack.py) and the launcher's .cmd beside
+// prog.exe, without starting the game
+function runOnline(game, prepareOnly, standalone) {
     const repo = path.resolve(__dirname, '..');
     say(`[run] game: ${game}`);
     const dest = path.join(game, 'Online Mod');
@@ -119,11 +133,34 @@ function runOnline(game, prepareOnly) {
     // as utils/pack.py: the overlay's hashes and the version
     const manifestPath = path.join(dest, 'overlay-manifest.json');
     const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    const host = ['dr_online.dll', 'dr_online.config', 'drt-online.js'];
+    if (standalone) {
+        const script = path.join(repo, 'dist', 'main.js');
+        if (!fs.existsSync(script)) throw new Error('dist/main.js is missing: run `npm run build` first');
+        const data = fs.readFileSync(standalone), pe = data.length > 0x40 ? data.readUInt32LE(0x3c) : 0;
+        if (data.toString('latin1', 0, 2) !== 'MZ' || data.toString('latin1', pe, pe + 4) !== 'PE\0\0' || data.readUInt16LE(pe + 4) !== 0x14c)
+            throw new Error(`${standalone}: not a 32-bit Windows DLL (use frida-gadget-<version>-windows-x86.dll)`);
+        const overlay = path.join(dest, 'overlay');
+        fs.copyFileSync(standalone, path.join(overlay, 'dr_online.dll'));
+        fs.copyFileSync(script, path.join(overlay, 'drt-online.js'));
+        const config = { interaction: { type: 'script', path: 'drt-online.js', on_change: 'ignore' }, runtime: 'v8' };
+        fs.writeFileSync(path.join(overlay, 'dr_online.config'), JSON.stringify(config, null, 2) + '\n');
+        for (const name of host) manifest.files[name] = '';
+    } else {
+        // (a standalone install's JS host stays, for its .cmd: host.js runs one JS host a process)
+        for (const name of host) if (fs.existsSync(path.join(dest, 'overlay', name))) manifest.files[name] = '';
+    }
     for (const name of Object.keys(manifest.files))
         manifest.files[name] = crypto.createHash('sha256').update(fs.readFileSync(path.join(dest, 'overlay', name))).digest('hex');
     manifest.version = `${require('../package.json').version}-dev`;
     fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
     say(`[run] ${files.length} files of Online Mod (${manifest.version}) into ${dest}`);
+    if (standalone) {
+        const cmd = path.join(game, STANDALONE_CMD);
+        fs.writeFileSync(cmd, standaloneCmd());
+        say(`[run] the JS host (dist/main.js, ${path.basename(standalone)}) in ${path.join(dest, 'overlay')}; start the game with ${cmd}`);
+        return;
+    }
 
     const launcher = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
         path.join(dest, 'Launch Online.ps1'), '-Windowed', '-NoCloud', '-Frida', repo, ...(prepareOnly ? ['-PrepareOnly'] : [])],
@@ -138,11 +175,14 @@ async function main() {
         .description("The game online with this repo's code: Online Mod into the game folder, started through its launcher with the JS host injected")
         .option('-t, --target <path>', 'the game folder or its prog.exe (default: found in Steam, else a picker)')
         .option('--prepare-only', 'put Online Mod in and prepare GameCache, without starting the game')
-        .option('--inject-only', 'only start prog.exe under Frida with the script (the launcher and the bench use it)')
+        .option('--standalone', `put Online Mod in with the JS host for the Frida Gadget (--gadget) and write "${STANDALONE_CMD}" beside prog.exe: the game as npm run dev starts it, without Node (not started)`)
+        .option('--gadget <dll>', 'with --standalone: frida-gadget-<version>-windows-x86.dll (default: DRT_GADGET)', process.env.DRT_GADGET)
+        .option('--inject-only','only start prog.exe under Frida with the script (the launcher and the bench use it)')
         .option('-s, --script <path>', 'with --inject-only: the script to inject', path.join(__dirname, '..', 'dist', 'main.js'))
         .parse(process.argv);
     const args = program.opts();
-    if (!args.injectOnly) return runOnline(await gameDir(args.target), args.prepareOnly);
+    if (args.standalone && !args.gadget) throw new Error('--standalone needs --gadget <frida-gadget-...-windows-x86.dll> (or DRT_GADGET)');
+    if (!args.injectOnly) return runOnline(await gameDir(args.target), args.prepareOnly, args.standalone ? path.resolve(args.gadget) : null);
 
     const target = path.join(await gameDir(args.target), 'prog.exe');
     const source = fs.readFileSync(args.script, 'utf-8');
