@@ -15,7 +15,7 @@ defer dr-update-label
 : dr-update-label-unavailable "UPDATE" ;
 ' dr-update-label-unavailable to dr-update-label
 defer dr-update-now
-: dr-update-now-unavailable "Updates need the online add-on." topmsg ;
+: dr-update-now-unavailable "No in-game updates in this build." topmsg ;
 ' dr-update-now-unavailable to dr-update-now
 defer dr-online-self-picker
 defer dr-open-friend-list

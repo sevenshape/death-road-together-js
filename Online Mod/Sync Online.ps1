@@ -6,7 +6,6 @@ $receiptFile = 'online-cache-receipt.json'
 $utf8 = [Text.UTF8Encoding]::new($false)
 . (Join-Path $onlineRoot 'Content Catalog.ps1')
 . (Join-Path $onlineRoot 'Feature Settings.ps1')
-. (Join-Path $onlineRoot 'Installed Online.ps1')
 
 function Online-Hash([string]$Path) {
     $stream=[IO.File]::OpenRead($Path)
@@ -35,7 +34,7 @@ function Online-Lock {
             if(!$freed -and ((Get-Date)-$started).TotalSeconds -ge 3){
                 $freed=$true
                 $gameRoot=Split-Path -Parent $onlineRoot
-                $running=Get-Process -Name drtc-game -ErrorAction SilentlyContinue | Where-Object {$_.Path -and $_.Path.StartsWith($gameRoot,[StringComparison]::OrdinalIgnoreCase)}
+                $running=Get-Process -Name prog -ErrorAction SilentlyContinue | Where-Object {$_.Path -and $_.Path.StartsWith($gameRoot,[StringComparison]::OrdinalIgnoreCase)}
                 if(!$running){
                     $launch=Join-Path $onlineRoot 'Launch Online.ps1'
                     Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
@@ -53,7 +52,7 @@ function Online-AssertStopped {
         throw 'Close the running online prototype before refreshing or launching it again.'
     }
 }
-function Online-Inventory([string]$Root,[switch]$Runtime,[switch]$Installed) {
+function Online-Inventory([string]$Root,[switch]$Runtime) {
     $files=[Collections.Generic.List[string]]::new()
     foreach($dir in @('data','deathforth','gfx')){
         $folder=Get-Item -LiteralPath (Join-Path $Root $dir)
@@ -77,15 +76,17 @@ function Online-Inventory([string]$Root,[switch]$Runtime,[switch]$Installed) {
     }
     # Include additional native modules, not just the original game's DLL list.
     foreach($item in Get-ChildItem -LiteralPath $Root -Force -File){
-        if($Installed -and $item.Name -eq 'drtc-game.exe'){continue}
         if($item.Extension -in @('.dll','.exe') -and $item.Name -notin @('dr_online.dll','online-probe.exe','drt-gadget.dll') -and $item.Name -notin $names){
             $names+=$item.Name
         }
     }
     if($Runtime){
-        $names+=@('dr_online.dll','online-probe.exe','online-content.dat')
-        # the production JS host, when the package has it (tools/package.py --frida)
-        foreach($name in @('drt-gadget.dll','drt-gadget.config','drt-online.js')){if(Test-Path -LiteralPath (Join-Path $Root $name)){$names+=$name}}
+        # the JS host: the Frida Gadget as dr_online.dll (Start Game.ps1 loads it), its config and the script (none
+        # of them in a copy from the repo: the dev runner injects the JS host then)
+        $names+='online-content.dat'
+        foreach($name in @('dr_online.dll','dr_online.config','drt-online.js')){
+            if(Test-Path -LiteralPath (Join-Path $Root $name)){$names+=$name}
+        }
     }
     foreach($name in $names){
         $item=Get-Item -LiteralPath (Join-Path $Root $name)
@@ -96,8 +97,7 @@ function Online-Inventory([string]$Root,[switch]$Runtime,[switch]$Installed) {
     [Array]::Sort($list,[StringComparer]::Ordinal)
     $hashes=[ordered]@{}
     foreach($name in $list){
-        $disk=if($Installed -and $name -eq 'prog.exe'){'drtc-game.exe'}else{$name}
-        $hashes.Add($name,(Online-Hash (Online-Child $Root $disk)))
+        $hashes.Add($name,(Online-Hash (Online-Child $Root $name)))
     }
     $hashes
 }
@@ -116,7 +116,7 @@ function Online-Source([string]$Requested) {
     foreach($candidate in @((Join-Path $parent 'ModdedGame'),$parent)){
         if(Test-Path -LiteralPath (Join-Path $candidate 'prog.exe')){return $candidate}
     }
-    throw 'Place Online Mod next to ModdedGame or run Setup Online.cmd and choose the clean UVULA or installed feature-mod folder.'
+    throw 'Place Online Mod next to ModdedGame, or put the game folder''s path in config\main-game.txt.'
 }
 function Online-RemoveOwnedCache([string]$Path) {
     if(-not(Test-Path -LiteralPath $Path)){return}
@@ -221,14 +221,6 @@ function Online-CopyVanillaFiles($source,$destination,$hashes) {
             }
         }
     }
-    $onlineState=Join-Path $source 'Online Mod/installed-state.json'
-    if(Test-Path -LiteralPath $onlineState){
-        $record=Get-Content -LiteralPath $onlineState -Raw | ConvertFrom-Json
-        $backup=Online-Child (Join-Path $source 'Online Mod') $record.backup
-        foreach($entry in $record.files){
-            if($entry.before -and $entry.before -eq $hashes[$entry.path]){$backups[$entry.path]=Online-Child $backup $entry.path}
-        }
-    }
     foreach($rel in $hashes.Keys){
         $file=Online-Child $source $rel
         if(!(Test-Path -LiteralPath $file -PathType Leaf) -or (Online-Hash $file) -ne $hashes[$rel]){
@@ -290,23 +282,12 @@ function Sync-OnlineGame([string]$GameFolder,[switch]$Verify,[switch]$Vanilla) {
         }
     }
     $signature=[ordered]@{base=(Online-Fingerprint $base);overlay=(Online-Fingerprint $payloadHashes);featureSettings=(Online-Hash (Join-Path $onlineRoot 'Feature Settings.ps1'));contentPolicy=(Online-Hash (Join-Path $onlineRoot 'Content Catalog.ps1'))}
-    # Reuse an in-place Steam install for the zero-feature shortcut only when
-    # every source file matched the canonical stock inventory before patching.
-    $stockSource=$false
-    if(!$Vanilla -and $stock -and $source -eq $directGame){
-        $vanillaList=Get-Content -LiteralPath (Join-Path $payload 'vanilla-files.json') -Raw | ConvertFrom-Json
-        $entries=@($vanillaList.PSObject.Properties)
-        $stockSource=$entries.Count -eq $base.Count
-        foreach($entry in $entries){
-            if($base[$entry.Name] -ne $entry.Value){$stockSource=$false;break}
-        }
-    }
     $inputId=Online-Fingerprint $signature
     $old=Online-CacheReceipt
     if($old -and $old.input -eq $inputId){
         try{$current=Online-Fingerprint (Online-Inventory $onlineGame -Runtime)}catch{$current=$null}
         if($current -eq $old.fingerprint){
-            return [pscustomobject]@{Game=$onlineGame;Fingerprint=$current;Source=$source;Refreshed=$false;StockSource=$stockSource}
+            return [pscustomobject]@{Game=$onlineGame;Fingerprint=$current;Source=$source;Refreshed=$false}
         }
     }
     if($Verify){throw 'Online cache needs refreshing. Launch the prototype to refresh it.'}
@@ -326,27 +307,17 @@ function Sync-OnlineGame([string]$GameFolder,[switch]$Verify,[switch]$Vanilla) {
         $copy=Online-Inventory $stage
         if((Online-Fingerprint $copy) -ne $signature.base){throw 'The main mod changed while being copied. Finish updating it and relaunch.'}
         if($stock){Online-ApplyStockRuntime $stage (Join-Path $payload 'stock-runtime.json')}
-        # r28-r39 select the shared fullscreen implementation by marker before
-        # loading any DLLs. Activate it only in the generated online copy.
-        $modular=Join-Path $stage 'deathforth/mods/modular.df'
-        $fullscreen=Join-Path $stage 'deathforth/mods/features/fullscreen.df'
-        if(!$stock -and (Test-Path -LiteralPath $modular) -and !(Test-Path -LiteralPath $fullscreen) -and
-           [IO.File]::ReadAllText($modular).Contains('dr-feature-fullscreen') -and
-           [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes((Join-Path $stage 'prog.exe'))).Contains("Fullscreen Windowed$([char]0)")){
-            [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($fullscreen))
-            [IO.File]::WriteAllText($fullscreen,"1 to dr-feature-fullscreen`n",$utf8)
-        }
         [IO.File]::WriteAllText((Join-Path $stage 'deathforth\mods\display.df'),'0 fullscreen'+[char]10,$utf8)
         Online-ApplyScripts $stage (Join-Path $payload 'script-edits.json')
-        foreach($name in @('dr_online.dll','online-probe.exe')){
-            [IO.File]::Copy((Join-Path $payload $name),(Join-Path $stage $name))
+        # the JS host (utils/pack.py): the Frida Gadget as dr_online.dll, which Start Game.ps1 loads, its config
+        # (dr_online.config: run drt-online.js) and the script; a copy from the repo (npm run dev: node utils/run.js)
+        # has none of them: the dev runner injects the JS host then
+        foreach($name in @('dr_online.dll','dr_online.config','drt-online.js')){
+            if(Test-Path -LiteralPath (Join-Path $payload $name)){[IO.File]::Copy((Join-Path $payload $name),(Join-Path $stage $name))}
         }
-        # the production JS host (tools/package.py --frida): Frida Gadget, its config and the script; dr_online.dll
-        # loads it at the bridge's start
-        foreach($name in @('drt-gadget.dll','drt-gadget.config','drt-online.js')){
-            if($manifest.files.PSObject.Properties.Name -contains $name){[IO.File]::Copy((Join-Path $payload $name),(Join-Path $stage $name))}
-        }
-        if($bridge){[IO.File]::Copy((Join-Path $payload 'r5-bridge.dll'),(Join-Path $stage 'dr_rare_unlocks.dll'),$true)}
+        # never the feature pack's dr_rare_unlocks.dll (a main mod install's comes with its files): the JS host
+        # does its part (src/modules/no-dll.js) and the feature pack's features are off
+        Remove-Item -LiteralPath (Join-Path $stage 'dr_rare_unlocks.dll') -ErrorAction SilentlyContinue
         Online-WriteFeatureSettings $stage
         Online-WriteContentCatalog $stage
         $fingerprint=Online-Fingerprint (Online-Inventory $stage -Runtime)
@@ -362,7 +333,7 @@ function Sync-OnlineGame([string]$GameFolder,[switch]$Verify,[switch]$Vanilla) {
             throw
         }
         Online-RemoveOwnedCache $previous
-        [pscustomobject]@{Game=$onlineGame;Fingerprint=$fingerprint;Source=$source;Refreshed=$true;StockSource=$stockSource}
+        [pscustomobject]@{Game=$onlineGame;Fingerprint=$fingerprint;Source=$source;Refreshed=$true}
     }finally{Online-RemoveOwnedCache $stage}
 }
 

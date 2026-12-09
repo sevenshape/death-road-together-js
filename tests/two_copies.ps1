@@ -1,10 +1,10 @@
 ﻿param([int]$Seconds = 40, [int]$Players = 2, [string]$Shots = "", [int]$ShotEvery = 0, [string]$Root = "$HOME\Desktop\projects\online_test",
       [string]$Keys = "", [string]$HostEval = "", [string]$GuestEval = "", [switch]$SkipTutorial, [switch]$Autoplay, [string]$Env = "", [switch]$NoHost, [string]$Frida = "", [string]$Gadget = "")
 # NoHost: copy 1 doesn't create a lobby (plain title screens).
-# Gadget: a frida-gadget-...-windows-x86.dll: the production loading (no runner): it goes beside dr_online.dll as
-#   drt-gadget.dll with drt-gadget.config and frida/dist/index.js as drt-online.js; without it those are removed
-# Frida: the frida/ folder of this repo: every copy starts under Frida with frida/dist/index.js (the JS host)
-# through frida/tools/spawn.py (needs the frida Python package; run `node frida/tools/bundle.js` first).
+# Gadget: a frida-gadget-...-windows-x86.dll (default: $env:DRT_GADGET): the production loading (no runner): it
+#   goes in as dr_online.dll (Start Game.ps1 loads it) with dr_online.config and dist/main.js as drt-online.js
+# Frida: this repo's folder (`npm run bench` passes it): every copy starts under Frida with dist/main.js (the JS host)
+# through utils/run.js (needs `npm install` for the frida Node package; run `npm run build` first).
 # Env: extra variables per copy, "n:NAME=value;n:NAME=value".
 # Autoplay: the host votes for the first choice and closes road panels by itself (DRTC_TEST_AUTOPLAY).
 # HostEval / GuestEval: DRTC_TEST_EVAL for copy 1 / the others: "ms:script words|ms:script words".
@@ -15,19 +15,23 @@
 # (tests/fake_steam), with fresh, empty save folders. Copy 1 hosts (DRTC_TEST_HOST): it creates a lobby
 # and invites the others, who accept. Never touches the Steam install or the owner's saves.
 #   Root: a folder with ModdedGame (a clean game copy) and "Online Mod" (the mod), like online_test.
-#   Uses target/online/dr_online.dll and target/fake_steam/steam_api.dll from this repo.
+#   Uses dist/main.js and target/fake_steam/steam_api.dll (tests/fake_steam/build.sh) from this repo.
 $ErrorActionPreference = 'Stop'
+if ($Frida) { $Frida = (Resolve-Path -LiteralPath $Frida).Path }   # the runner starts in the game's folder
 $repo = Split-Path -Parent $PSScriptRoot
 $mod = Join-Path $Root 'Online Mod'
 $state = & (Join-Path $mod 'Launch Online.ps1') -PrepareOnly | ConvertFrom-Json
 $game = $state.Game
-# the merged DLL and the fake Steam (the real DLL kept beside it as steam_api_real.dll)
-Copy-Item (Join-Path $repo 'target\online\dr_online.dll') (Join-Path $game 'dr_online.dll') -Force
-foreach ($f in 'drt-gadget.dll', 'drt-gadget.config', 'drt-online.js') { Remove-Item (Join-Path $game $f) -ErrorAction SilentlyContinue }
-if ($Gadget) {
-    Copy-Item $Gadget (Join-Path $game 'drt-gadget.dll')
-    Copy-Item (Join-Path $repo 'frida\dist\index.js') (Join-Path $game 'drt-online.js')
-    [IO.File]::WriteAllText((Join-Path $game 'drt-gadget.config'), '{"interaction":{"type":"script","path":"drt-online.js","on_change":"ignore"},"runtime":"v8"}', [Text.Encoding]::ASCII)
+# the JS host: as in production (the Gadget as dr_online.dll, which Start Game.ps1 loads, running drt-online.js), or
+# with -Frida through the dev runner (no dr_online.dll then); and the fake Steam (the real DLL kept beside it as
+# steam_api_real.dll)
+foreach ($f in 'dr_online.dll', 'dr_online.config', 'drt-gadget.dll', 'drt-gadget.config', 'drt-online.js') { Remove-Item (Join-Path $game $f) -ErrorAction SilentlyContinue }
+if (-not $Frida) {
+    if (-not $Gadget) { $Gadget = $env:DRT_GADGET }
+    if (-not $Gadget -or -not (Test-Path $Gadget)) { throw 'Pass -Gadget <frida-gadget-...-windows-x86.dll> (or set DRT_GADGET), or -Frida <repo> for the dev runner' }
+    Copy-Item $Gadget (Join-Path $game 'dr_online.dll')
+    Copy-Item (Join-Path $repo 'dist\main.js') (Join-Path $game 'drt-online.js')
+    [IO.File]::WriteAllText((Join-Path $game 'dr_online.config'), '{"interaction":{"type":"script","path":"drt-online.js","on_change":"ignore"},"runtime":"v8"}', [Text.Encoding]::ASCII)
 }
 $realApi = Join-Path $game 'steam_api_real.dll'
 if (-not (Test-Path $realApi)) { Copy-Item (Join-Path $game 'steam_api.dll') $realApi }
@@ -61,20 +65,29 @@ for ($n = 1; $n -le $Players; $n++) {
     foreach ($item in @(if ($Env) { $Env -split ';' })) { $who, $kv = $item -split ':', 2; if ([int]$who -eq $n) { $k, $v = $kv -split '=', 2; $ev[$k] = $v } }
     if ($n -gt 1 -and $GuestEval) { $ev['DRTC_TEST_EVAL'] = $GuestEval }
     if ($Frida) {
-        # the runner (Python) starts the game; the bench works with the game's own process
+        # the runner (node utils/run.js) starts the game; the bench works with the game's own process
         $pidFile = Join-Path $prof 'game.pid'
         $ev['DRT_SPAWN_PIDFILE'] = $pidFile
         $ev['DRT_SPAWN_LOG'] = Join-Path $prof 'spawn.log'
-        $psi.FileName = (& py -c 'import sys; print(sys.executable)').Trim()   # (py.exe mangles quoted arguments)
-        $psi.Arguments = '-I "{0}" "{1}" "{2}"' -f (Join-Path $Frida 'tools\spawn.py'), (Join-Path $game 'prog.exe'), (Join-Path $Frida 'dist\index.js')
+        $psi.FileName = (Get-Command node -CommandType Application | Select-Object -First 1).Source
+        $psi.Arguments = '"{0}" --inject-only -t "{1}" -s "{2}"' -f (Join-Path $Frida 'utils\run.js'), (Join-Path $game 'prog.exe'), (Join-Path $Frida 'dist\main.js')
         $psi.CreateNoWindow = $true
         $runners += [System.Diagnostics.Process]::Start($psi)
         for ($w = 0; $w -lt 100 -and -not (Test-Path $pidFile); $w++) { Start-Sleep -Milliseconds 200 }
         if (-not (Test-Path $pidFile)) { throw "copy $n did not start under Frida; see $prof\spawn.log" }
         $procs += Get-Process -Id ([int](Get-Content $pidFile))
     } else {
-        $psi.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Minimized
-        $procs += [System.Diagnostics.Process]::Start($psi)
+        # as Launch Online.ps1 does: Start Game.ps1 (32-bit PowerShell) loads the Gadget before the game runs
+        $psi.FileName = Join-Path $env:SystemRoot 'SysWOW64\WindowsPowerShell\v1.0\powershell.exe'
+        $psi.Arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -Exe "{1}" -Dll "{2}" -Show minimized' -f (Join-Path $repo 'Online Mod\Start Game.ps1'), (Join-Path $game 'prog.exe'), (Join-Path $game 'dr_online.dll')
+        $psi.RedirectStandardOutput = $true
+        $psi.CreateNoWindow = $true
+        $starter = [System.Diagnostics.Process]::Start($psi)
+        $lines = @($starter.StandardOutput.ReadToEnd() -split "`r?`n" | Where-Object { $_ })
+        $starter.WaitForExit()
+        foreach ($line in $lines) { if ($line -like 'note: *') { "copy ${n}: $line" } }
+        if (-not $lines.Count -or $lines[-1] -notmatch '^[0-9]+$') { throw "copy $n did not start: $($lines -join ' ')" }
+        $procs += Get-Process -Id ([int]$lines[-1])
     }
     Start-Sleep -Milliseconds 1500
 }

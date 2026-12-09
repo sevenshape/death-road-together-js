@@ -15,63 +15,62 @@ game_b/
 !/.github/**/*.md
 !/.github/**/*.yml
 !/LICENSE
-!/build.py
-!/install.ps1
-!/Install-Death-Road-Together.cmd
+!/index.js
+!/package.json
+!/package-lock.json
+!/jsconfig.json
+!/tsconfig.json
+!/cliff.toml
+!/CHANGELOG.md
 !/src/
 !/src/**/
-!/src/**/*.c
-!/src/**/*.cpp
-!/src/**/*.h
+!/src/**/*.js
+!/utils/
+!/utils/*.js
+!/utils/*.py
 !/tests/
-!/tests/protocol_test.cpp
-!/tests/steam_lobby_loopback.h
+!/tests/protocol.test.js
+!/tests/rare-collection.test.js
+!/tests/recruit.test.js
+!/tests/cheat-words.test.js
+!/tests/qa-words.test.js
+!/tests/main-menu.test.js
+!/tests/rare-rewards.test.js
+!/tests/cheats.test.js
+!/tests/grid-screen.test.js
+!/tests/drmod.test.js
+!/tests/utf8.test.js
+!/tests/i18n.test.js
 !/tests/two_copies.ps1
 !/tests/fake_steam/
 !/tests/fake_steam/*.cpp
 !/tests/fake_steam/*.py
 !/tests/fake_steam/build.sh
-!/tools/
-!/tools/*.sh
-!/tools/*.py
-!/frida/
-!/frida/README.md
-!/frida/package.json
-!/frida/src/
-!/frida/src/**/
-!/frida/src/**/*.js
-!/frida/tools/
-!/frida/tools/*.js
-!/frida/tools/*.py
 !/NEXT.md
 !/docs/
 !/docs/**/
 !/docs/**/*.txt
+!/docs/**/*.md
 !/docs/**/*.png
 !/Online Mod/
 !/Online Mod/Cloud Profile.ps1
 !/Online Mod/Content Catalog.ps1
 !/Online Mod/Feature Settings.ps1
-!/Online Mod/Installed Online.ps1
 !/Online Mod/Launch Online Vanilla.cmd
 !/Online Mod/Launch Online.ps1
 !/Online Mod/Play Online Prototype.cmd
-!/Online Mod/Remove Online.cmd
-!/Online Mod/Setup Online.cmd
-!/Online Mod/Setup Online.ps1
+!/Online Mod/Steam Probe.ps1
+!/Online Mod/Start Game.ps1
 !/Online Mod/Sync Online.ps1
-!/Online Mod/Update Online.ps1
 !/Online Mod/overlay-manifest.json
 !/Online Mod/overlay/
-!/Online Mod/overlay/steam-entry.exe
-!/Online Mod/overlay/online-probe.exe
-!/Online Mod/overlay/dr_online.dll
-!/Online Mod/overlay/r5-bridge.dll
 !/Online Mod/overlay/stock-runtime.json
 !/Online Mod/overlay/vanilla-files.json
 !/Online Mod/overlay/script-edits.json
 !/Online Mod/overlay/party.df
 !/Online Mod/overlay/online.df
+!/Online Mod/overlay/unicode-font.png
+!/Online Mod/overlay/unicode-font.LICENSE.txt
 !/Online Mod/config/
 !/Online Mod/config/access.example.ini
 !/Online Mod/tests/

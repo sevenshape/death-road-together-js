@@ -1,5 +1,87 @@
 # Where we left off
 
+**2026-12-09: no dr_rare_unlocks.dll, always (owner: the feature pack's features off, the DLL and the
+logic that turns it on removed, no switch to bring it back).** Removed: `overlay/r5-bridge.dll` (and its
+manifest and `.gitignore` lines), the DLL's entry in `overlay/stock-runtime.json`, the r28-r39 fullscreen
+feature marker in `Sync Online.ps1`, `tests/two_copies.ps1 -Features`. A main mod install's own DLL is left
+out of GameCache too. `no-dll.js` (step 46) does its part; Start Game.ps1 is the only loader of the
+Gadget. The overlay's hashes changed, so an old GameCache is rebuilt on the next start. Tested (scratch
+bench, fake Steam, the Gadget host, two copies; first with the interim `-NoFeatureDll` switch, then the
+final scripts): no DLL in GameCache and none put back on the next start, both copies log
+"no dr_rare_unlocks.dll: its part runs in JS" at each boot, the lobby, the join, the run started, the guest
+draws the host's world over several maps, no errors. Not tested: the run's end; a main mod (r5) install as
+the source. Note: the committed overlay-manifest.json has stale hashes for script-edits.json and party.df
+(from before this change; utils/run.js and utils/pack.py rewrite them).
+  Owner then: the title changed with no DLL (the stock title, news panel). Measured on a scratch copy with
+  HEAD's mod (the DLL, no feature files), at dr_rare_init's return: the DLL writes the flags 0x40000001
+  (main-menu's bit, and 0x40000000), every dr-feature-* switch stays 0, and the struct's tables are .drmod's
+  fixed ones (originals 0xab0ad0, dispatch 0xab04a0, 0xab0b80, 0xab0b90, flags 0xa60080, cell 0xab0a80;
+  [0xab0b80] = the DLL's +0x118f0). Fixed: no-dll.js writes 0x40000001 (0 if the handlers can't go in) and
+  main-menu.js's `withoutDll()` puts its slot 13 / 14 / 35 / 36 handlers in .drmod's dispatch table (checked:
+  the slots hold the originals). With no DLL [0xab0b80] is 0xab0b70 (.drmod's own). Bench (two copies, no
+  DLL): the alternate title on both (the lobby row, the scene, the menu list), the run started, the guest
+  draws the host's world, no errors; `node tests/main-menu.test.js` 50 checks. Not compared: the title
+  scene's details against the DLL's +0x118f0 (its scene, vehicles and colours vary by run anyway).
+
+**2026-12-08: the translation (i18n), ported from dr2c-mod-loader; protocol 23** (https://github.com/sevenshape/dr2c-mod-loader
+at e476cad: build-df.js, its i18n words, its lang.json hooks on the Windows path). Owner's choices: the
+translation stays out of the repo (made locally, `npm run build:i18n -- --zh ... --strings ...`); scripts
+first, then the game's own strings; a setting (`Language=zh` under `[Display]` in `online-ui.ini`), English
+by default; perk / trait names stay English (no `--lang` identity). `utils/build-i18n.js`: the same output as
+the mod loader's tool on the same scripts (323 files, 10100 zh entries; only cyoa.df differs, by intent: its
+`choice-card` names a card's word from the English via `i18n.source`), plus `manifest.json` (source hashes)
+and `zh.strings.json`. `src/modules/i18n.js`: the redirect of `file_data_path` / `file_open_data_read` to
+`Online Mod\i18n\deathforth` for scripts whose GameCache copy matches the manifest; the words at each
+`forth_init`; the lang.json hooks at this exe's addresses (the mod loader's symbols +0x240 at >= 0x474840,
++0x40 from 0x472BB0), each checked by its first bytes. `vote-flow.js`: an event's text and choices go to the
+guests as whole UTF-8 characters (the colour codes still dropped), the guest keeps them as bytes: before,
+a Chinese host's events reached guests as punctuation and blank buttons (a validation change: protocol 23). `party-words.js`: the PICK A
+GAME MODE page's mode names keep their UTF-8 (before, translated names came out empty: no mode choices,
+only OK). Test switch `DRTC_TEST_LANGUAGE`. `tests/i18n.test.js` (41 checks).
+Tested (scratch bench, fake Steam): one copy in Chinese: CYOA pages with colours and names, the quit dialog,
+206 scripts redirected, the words at the first boot and the run's rebuild; English default unchanged. Two
+copies in Chinese: weapon names, the stats, the death screen (你已经死了), ~0.5-1.2 ms a frame, 60 FPS.
+Chinese host + English guest: the guest shows the host's Chinese event (after the vote-flow fix), no errors.
+Gaps: the feature pack's title menu (its labels rewritten each frame), this mod's own labels (RESTART RUN,
+SPECTATING...), the mod loader's own Chinese additions (`nothing`, `NONE`, `LOOT in the car`: honoured if a
+strings file has them), 1321 of 10100 script blocks untranslated (feature-pack / online text), the event
+buttons on the guest not seen in a screenshot (tested in Node), no Chinese text input; a Gadget that loads
+late shows an English title until the first run.
+
+**2026-12-08: UTF-8 text on screen, ported from dr2c-mod-loader** (https://github.com/sevenshape/dr2c-mod-loader
+at e476cad, its Windows path; the UTF-8 code came in its 7833407). `src/modules/unicode-text.js` (CModule):
+the font (`Online Mod/overlay/unicode-font.png`, Fusion Pixel Font by TakWolf, SIL OFL 1.1, in the overlay
+manifest) in atlas 15; the string drawing borrows unused single-byte glyphs for the multi-byte characters;
+`text_w`, the scaled width and `wrap_text_ex` count characters by their advance. Changed from the mod loader:
+advance 5 for characters below U+1100 and halfwidth katakana (8 spaced Latin and Cyrillic out), a count
+cut inside a character draws up to it (the labels showed stray bytes as junk glyphs), the slot-36 label cut
+in `main-menu.js` measures characters (`utf8.js`: font.ready / advance / charAt), so labels are cut and
+scroll between characters. Not ported: the mod loader's mobile paths, its translation (`.df` i18n) build.
+Names: `lobby-frame.js` (cards) and `vm.js` (StringSlot) pass UTF-8, cut at a character boundary, control
+and private-use characters as `?` (`src/utf8.js`, `tests/utf8.test.js`). `utils/run.js` copies the new
+`Online Mod` files Git doesn't ignore too. Test switch `DRTC_TEST_PERSONAS` (Steam names shown as others).
+Tested (one copy, `-NoHost`, scratch bench, no Steam client): the font loads after the main atlas upload;
+a cyoa page in Chinese / Japanese / Cyrillic / Ölçü / emoji draws, wraps between characters and centres;
+ASCII drawing unchanged; lobby cards with long names (temporary, in a scratch build) cut whole characters
+and the hovered one scrolls; ~0.15-0.7 ms a frame. Not tested: `DRTC_TEST_PERSONAS` in a two-copy lobby
+(the fake Steam needs the Steam client running), the main-menu A/B on non-ASCII labels (differs from the
+DLL, which counts bytes; with the DLL's own slot 36 labels are cut early, no junk).
+
+**2026-12-08: the repo's layout follows dr2c-mod-loader (owner's choice, fully).** `frida/src/index.js` ->
+`index.js`, the rest of `frida/src/` -> `src/`, `frida/tools/spawn.py` -> `utils/spawn.py`, `tools/package.py`
+-> `utils/pack.py`, `frida/README.md` -> `docs/js-host.md`; `package.json` at the root with npm scripts (build,
+test, dev, bench, build:package), jsconfig / tsconfig (`@types/frida-gum`), cliff.toml, CHANGELOG.md. The
+build is frida-compile now (`npm run build` -> `dist/main.js`; frida-tools 14.10.2 / Frida 17.11.0, pinned in
+CI as in dr2c-mod-loader), bundle.js gone: the version comes from `require('./package.json')` in index.js.
+That bundle is Frida's package format: it can't run as a dr2c-mod-loader nested mod any more (the loader
+`new Function`s a mod's index.js; checked: a syntax error), owner's choice. `npm test` runs every test (CI
+too). Older entries below name the old paths.
+Tested: 10 test files pass; bench (two copies, the pack's exe, cheats + rare-rewards, a run started) with the
+dev runner and with the Gadget (17.15.0, `drt-online.js` = `dist/main.js`): join, the run, the guest draws
+the host's world, no errors. `npm run bench` can't pass arguments with spaces (`-HostEval`): npm / cmd
+escape them (`eval 0^ saveslot^!^ ...`); call `tests\two_copies.ps1 -Frida .` directly for those. In
+PowerShell use `npm.cmd` (npm.ps1 drops the `--`).
+
 **2026-12-06: the new repo (death-road-together-js): the JS version, the C++ down to Steam.** The owner's
 goal: only Steam networking left in C++. Everything else moves to frida/, and the native copies (`*_native`,
 the claims, `DRT_NATIVE_MODULES`) are deleted, not kept as a fallback (owner's choice). What counts as
@@ -63,6 +145,477 @@ Done so far (one commit each, bench-checked):
   on first touch; const tables are fine), so a CModule's state is one block JS allocates and passes in
   as an extern (mouse.js MouseState). Bench: no errors, lobby + location + panel swap; the bench copy
   has no mouse feature ("not available", as native), so the hooks themselves weren't run here.
+- 35: world-view.js: world_mirror.h (host diff and the guest's replica), light apply / tile and the
+  guest's drawing (render / native_view, the sketch, the clock, the spectator HUD over 7 native screens,
+  the car menu, the replica's pan, the mouse angle) as one CModule; sync.js keeps the light block.
+  world_mirror.h / light_sync.h deleted; drt_replica* / drt_world_* / drt_pointer_angle replaced by
+  drt_view_claim (+ drt_pending_reliable, drt_ready_guests). The diff takes never-sent words into the
+  baseline, so an unchanged unit is one memcmp. Removed test switches: STRING_LOG, TEXT_LOG, CODE_PTRS,
+  SMOOTH_LOG, NEAR_LOG, LIGHT_LOG, SKIP_LAYERS (NO_SMOOTH kept). TinyCC lessons: it emits libgcc's
+  __fixsfdi / __fixdfdi / __fixuns* for float -> 64-bit casts (defined in the source), and it miscompiles a
+  float field of an `extern` struct used as an x87 memory operand (reads the import slot + offset): CModule
+  state is reached through a pointer cell (`extern WV *stp; #define S (*stp)`; mouse.js likewise). Bench
+  (the real Steam client must be running: fake Steam forwards SteamAPI_Init): the guest draws the host's
+  world, SPECTATING HUD, no errors.
+- 36 + 37 (together: the core and the strip are one change): frida/src/native.js is the online core
+  (OnlineCore, same method names, so the 26 modules didn't change): the frame (tick: Steam run, lobby
+  answers, invites, peers, drops, test switches, the modules' frame callbacks, the report each second),
+  packet routing by type, seats / party state, VM words and the boot hook (0x4901a1), keys, access.ini /
+  fingerprint / content catalog, the allowlist, online.log / online-probe.json. State blocks are allocated
+  in JS with the old struct layouts; the modules' claims are wrapped as NativeFunctions. online.cpp is now
+  the Steam layer only (529 lines; 14 headers deleted, protocol.h / party.h / mission_wire.h / vote.h /
+  content.h kept for protocol_test): init, lobby create / join / data / members, friends, invites,
+  connections + the session handshake (Challenge / Hello / Ready / Ping / Pong; Hello and Ready are passed
+  on to JS), send / receive, cloud storage. JS gets packets and permit questions through two callbacks;
+  closes C++ makes itself (timeouts, revoked, invalid, closed by peer) come back through drt_drops.
+  Exports: drt_steam_init / state / run / poll_peers / stop, drt_drops, drt_lobby_take / create / join /
+  listen / connect / leave / owner / member / member_limit / data / set_data / set_type / invite,
+  drt_joinable, drt_logged_on, drt_persona, drt_is_friend, drt_friend_count / at / lobby, drt_take_invite,
+  drt_queue_invite, drt_peer_id / connected / ready, drt_send_peer, drt_broadcast, drt_close_peer,
+  drt_pending_reliable, drt_ready_guests, plus the bridge's (dr_online_start loads the Gadget;
+  dr_online_tick / key / stop do nothing; dr_online_weapon_aim, drt_mouse_claim, drt_claim_host,
+  drt_gadget_pending, drt_set_js_start). Test switches left: DRTC_TEST_HOST / EVAL / AUTOPLAY /
+  KEEP_FOCUS / DICE. Bench: lobby, invite, "Joined the party.", run, the guest draws the host's world
+  (61 fps), run end; no errors in either copy. tools/build.py is stale (mouse_feature.c,
+  steam_lobby_loopback.h); tools/build_dll.sh is the build.
+- 38: no DLL of ours (as dr2c-mod-loader does it: a Frida Gadget and a script). The Steam layer is
+  frida/src/steam.js: steam_api.dll's flat SteamAPI_* functions for the user, friends, matchmaking and
+  utils, and the networking interfaces (ISteamNetworkingSockets013 / Utils004) through their vtables
+  (thiscall; slots and struct offsets computed with Zig on the SDK headers, listed in steam.js); the
+  invite callback is an MSVC-layout callback object built in JS; the nonce from BCryptGenRandom.
+  frida/src/protocol.js is the wire format and the handshake (pure JS); tests/protocol.test.js ports
+  protocol_test.cpp to Node and checks every module's `const Type` against it. online-probe.exe is
+  `Online Mod/Steam Probe.ps1` (32-bit PowerShell, C# through Add-Type: the launcher's probe / host test and
+  the Steam Cloud transfer; the same JSON and exit codes; probe / host-test / cloud-account / cloud-status
+  compared with the old exe; cloud-pull / push not run against a real account). Loading: the overlay has
+  the Gadget itself as dr_online.dll (the name the feature pack's bridge LoadLibrary's),
+  dr_online.config and drt-online.js (tools/package.py --gadget). The Gadget runs the script after
+  LoadLibrary returns, so the bridge's GetProcAddress lookups miss at first and it retries at the run's
+  start; host.js can answer them (kernel32 and kernelbase GetProcAddress hooked, only for dr_online.dll's
+  handle), but only before the core has started, which in practice is never: the late lookups get nothing,
+  as the first ones did. Answering them (dr_online_start 1, and in a later run even 0 with the other four
+  answered) made the bridge reopen the host's road panel (0x4b4420) every ~3 s. Deleted: src/online/ (all), tools/build_dll.sh, build.py,
+  tests/protocol_test.cpp, the committed dr_online.dll and online-probe.exe. CI is Node (bundle, check,
+  protocol tests). C/C++ left: src/steam_entry.c (the committed steam-entry.exe) and the bench's fake Steam
+  (tests/fake_steam, test only). One JS host a process (DRT_JS_HOST = the pid), so the dev runner on a
+  folder with the Gadget doesn't start a second. Bench (Gadget mode): lobby, invite, "Joined the party.",
+  the run, the host sends the world (63-82 KB/s), the guest draws it (60 fps), back on the road; no errors
+  in either copy.
+- 38, then a plain game copy (no feature pack; install.ps1 -Zip, direct install): the Steam probe passes.
+  Found: the Gadget's script is ready after the VM's first boot, so the feature pack's QA file
+  (DRTC_RARE_QA_FILE) compiled without our words. The VM boot hook now goes in when the script loads and
+  starts the core at the first boot if in time; when the core starts only at the first frame, qa-title.js
+  runs the QA file again. update.js evaluated `"dr-update-now" find if ... then` outside a definition
+  (`if` is compile-only), so EXTRA's UPDATE entry was never wired: the check is in JS now. On that copy
+  -SmokeTest stops at "Vehicle capacities" (vehicle seats are a feature-pack feature, off there) and
+  -TitleTest at the known "rare portrait" (0 rares); both are the copy, not the JS.
+- 39: the JS at process start. `Online Mod/Start Game.ps1` (32-bit PowerShell, C# through Add-Type, no
+  build) creates the game suspended, loads <game>\dr_online.dll (the Gadget) with a remote LoadLibraryW
+  thread, waits for the script's "ready" (it sets Local\drt-js-ready-<pid>, index.js) up to 15 s, then
+  resumes it. Launch Online.ps1 (normal and smoke / title tests) and the bench start the game through it.
+  The feature pack's own LoadLibrary of dr_online.dll then gets the module already loaded. The core now
+  starts at the VM's first boot, before the game has initialized Steam: the Steam part is retried every
+  250 ms from the frame (native.js startSteam) and gives its reason after 15 s. The bridge's late lookups
+  stay unanswered (the core has started). Bench: core started at the VM boot, Steam ready, join, the
+  world sent and drawn; no errors, no panel loop. Plain copy: probe passes; the smoke / title QA now finds
+  our words in the feature pack's own run (no rerun); they stop at the same copy-specific checks.
+
+**Replacing dr_rare_unlocks.dll, step by step (owner's request, 2026-12-07).** The DLL is the feature
+pack's (DRTC-UVULA) closed code: what is ported here is reimplemented from its observed behaviour, and
+credited to the feature pack. Replacing it does not remove the rest of the feature pack (the exe's
+`.drmod` section, 341 KB of code added to the stock exe, and its .df scripts): that is a later decision.
+Census (a throwaway Frida trace at process start, bench copy, the stock-runtime DLL c16e9b..., 1.4 MB;
+r5 installs use overlay/r5-bridge.dll, 270 KB, the same six exports):
+- Loaded by `.drmod` (GetProcAddress("dr_rare_init") at .drmod+0x50c41), called once at startup.
+- dr_rare_init defines 25 script words: dr-rare-apply-perk / apply-trait / import-event / capture /
+  test-cosmetics / refresh-native, dr-title-test-cursor / cars, dr-recruit-count / name / desc / rare? /
+  queued / set / clear / starting!-native, dr-clear-rare-rewards-native, dr-hold-mission-time-native,
+  dr-grid-begin / entry / loot / open-native, dr-mouse-test / arm-test / persist-test (the -native ones
+  are put into `defer`red words with `' x to y`). It fills three function pointers in `.drmod`'s table
+  (0xab04dc, 0xab04ec, 0xab0b80) and clears a flag at 0xa60080. It patches none of the game's own code.
+- Its exports dr_party_rare_count / rare / collect / appearance / restore_rare: our JS is the only
+  caller (rare-library.js, qa-title.js, native.js).
+- Imports show the rest: its save file (dr-rare-unlocks.v1.data, copy / move / delete), an ini
+  (Get/WritePrivateProfile), hotkeys (GetAsyncKeyState), a native window and COM (to identify), loading
+  dr_online.dll when the file exists (GetFileAttributesA + LoadLibraryExA), DRTC_RARE_QA_FILE, its log.
+Plan (one step each, bench-checked; the real DLL keeps running until the last step, and each group is
+first redefined in JS after dr_rare_init and compared with the DLL's answers):
+- 40: the five dr_party_* exports and the collection they read (the save file's format).
+- 41: the recruit words, dr-clear-rare-rewards, dr-rare-refresh.
+- 42: dr-rare-apply-perk / trait, import-event, capture.
+- 43: dr-hold-mission-time, the dr-grid-* words, what the three `.drmod` slots and the flag are.
+- 44: the test words (title / cosmetics / mouse), the QA file runner, the log.
+- 45: the hotkeys, the ini settings, the window / COM part.
+- 46: no DLL: answer `.drmod`'s LoadLibrary / GetProcAddress("dr_rare_init") with JS (Start Game.ps1
+  makes the JS early enough), then drop dr_rare_unlocks.dll and r5-bridge.dll from installs.
+- 40 (done): `frida/src/modules/rare-collection.js` answers the five exports from its own copy of the
+  collection; rare-library.js, characters.js (appearance, restore), party-words.js and qa-title.js call it,
+  not the DLL. From the disassembly (stock-runtime build): the file is a 16-byte header ("DRCR", version 1,
+  count <= 400, FNV-1a of the entries), then 0x560-byte entries (the 0x2e0-byte character, the name, the
+  perk / trait or "<name> Training" / "<name> Nature", the event word's script path, e.g.
+  `events{ ' ev }`), nothing after; <file>.bak when the file is bad; written through .tmp, the old one
+  copied to .bak. Appearance: part ids 0x4000 + i name entry i (its own part; the last entry whose special
+  fits that slot gives the special). Collected only when the rare-rewards feature is on
+  (`mods/features/rare-rewards.df`; the DLL reads it once at startup, the JS reads `dr-feature-rare-rewards`
+  once). While the DLL is there it still runs: collect is passed on to it (its own words read its own
+  table, and it writes the file), and every answer is compared with its (A/B, mismatches logged as
+  errors). Not yet here: the event words of the entries read from the file (the DLL's
+  dr-rare-import-event fills them at startup; restore takes those from the DLL until step 42), and the
+  perk / trait catalog the DLL's apply words use (42). Test switch DRTC_TEST_RARE_COLLECT=n (bench
+  profiles): n made-up rares collected twice each, then appearance and restore on 300 generated
+  characters. `node tests/rare-collection.test.js`: 48 checks. Scratch copy of GameCache with a one-line
+  rare-rewards.df: 6 collected, the file byte-identical to the DLL's, read back on the next start; A/B
+  385 + 421 checks, 0 mismatches. Bench (Gadget, rare rewards off there): join, the run, the world sent
+  (61-128 KB/s) and drawn; A/B 0 mismatches, no errors. (A first bench said "Steam is not initialized" in
+  both copies, the step-39 code too: the Steam client wasn't running; the fake Steam forwards Init to it.)
+- 41 (done): `frida/src/modules/recruit.js` defines drt-recruit-count / name / desc / rare? / queued / set /
+  clear / starting!, drt-clear-rare-rewards, drt-rare-refresh and puts them into the deferred words in
+  place of the DLL's -native ones (`' drt-x to x`, again after each VM boot). The perk / trait lists are
+  the exe's (dr_rare_init's argument, .drmod 0xab0ba0: 0x138-byte records, at most 0x200; 32 + 33 base,
+  a rare's perk / trait added after them). While the DLL is there each word also calls the DLL's function
+  (found through its -native word), compares, then leaves our answer; rare-derived records still get
+  added by the DLL (refresh, collect), without it by `Recruit.register` (the port of its per-entry
+  add). A rare's description is rebuilt from its collection entry (`recruit-text.js`: the DLL's stat,
+  flag, ability and event texts, DRTC-UVULA's, credited there; a 0x960 buffer, a new line after the
+  third stat). The next-recruit queue, dr-next-recruit.v1.data: "DRCN", 1, 2, FNV-1a, then the perk and
+  trait names (0x28 each, written like snprintf: name + NUL, the rest left), via .tmp, no .bak; loaded
+  only with rare-recruitment on and only base names. dr-clear-rare-rewards: the collection emptied
+  (`RareCollection.clearAll`), a queued rare perk / trait dropped. Test switch DRTC_TEST_RECRUIT=1 (every
+  word on every perk / trait, set / clear / starting! on the queue) or 2 (also clear-rare-rewards).
+  `node tests/recruit.test.js`: 20 checks. Scratch copy with rare-rewards and rare-recruitment on and 6
+  rares: A/B 296 checks, 0 mismatches, the same after a restart (queue reloaded), 299 / 0 with
+  clear-rare-rewards. Bench: join, the run, the world sent (32-35 KB/s) and drawn, no errors. Not tested:
+  the words with no DLL at all (that needs step 46's loader).
+- 42 (done): `frida/src/modules/rare-words.js`: dr-rare-apply-perk / apply-trait, dr-rare-import-event,
+  dr-rare-capture. These are plain words (not deferred): after each DLL boot their entries' function pointers
+  are pointed at JS callbacks (the DLL's own kept for the A/B). Apply (what the feature pack's records +0x134
+  run): the entry whose perk (trait) name is the character's (+0x44 / +0x6c, strcmp) gives a trait
+  +0x1c9..0x1ce; a perk +0x1cf..0x1f7, flags +0x1f8..0x207 OR-ed (+0x1fc also | 0x80000000), +0xd0..0xd3,
+  +0x27c..0x287, +0x2a8..0x2db, health byte +0x1d5 into +0x140; then the entry's event word into +0x2dc
+  if it has one (`RC.applyIndex / applyRare`). Import: ( xt i -- ) into the collection's side table; the DLL's
+  boot runs "<path> <i> dr-rare-import-event" for each entry with a path, redone here after it (so the
+  entries read from the file now get their event words from JS; restore no longer falls back on the DLL's).
+  Capture: the character from 0x490b00 is collected only if kind 2 and alive (as is: not set to 1, unlike
+  dr_party_collect), else as collect. A/B: the apply words also run the DLL's function on a copy, handed
+  over by 0x490b00 replaced with a small CModule (replaceFast, once: the game's own unless a character is
+  being handed over; Interceptor.replace from inside the frame hook didn't take effect in time); import
+  reads its arguments in place (the xt through 0x424c90, as popPointer does) and lets the DLL pop them;
+  capture passes the character on to the DLL's word, then the tables and the file are compared. Test switch
+  DRTC_TEST_RARE_WORDS=1 (both apply words for every rare and one matching none) or 2 (also 5 captures:
+  living alive 1 / 2 with the game's event words, not a recruit, dead, a repeat). `node
+  tests/rare-collection.test.js`: 58 checks. Scratch copy: 21 / 60 checks (capture: 2 collected), 0
+  mismatches; after a restart 3 event words imported, 29 checks, 0 mismatches. Bench: join, the world sent
+  (48-54 KB/s) and drawn, the words rewired after the host's VM reboot, no errors.
+- 43 (done): `frida/src/modules/cheat-words.js`: dr-hold-mission-time, dr-grid-begin / entry / loot / open
+  (cheats.df's: the mission-time freeze and the "CHOOSE YOUR RIDE" picker), wired like step 41 (`drt-x`
+  into the deferred words). Hold ( flag -- ): non-zero while not held keeps the time (0x9e20fc) and zeroes a
+  second global; non-zero while held puts the time back; 0 lets go. Grid: title 0x50, at most 0x400 entries
+  of 0x184 bytes (name 0x60, hover text 0x100, +0x160 id, +0x164 sprite, +0x168 gold?, +0x16c six loot
+  sprites); begin also resets the selection (-1s); open sets a flag and hands the game's 0x48ae20 the DLL's
+  grid screen (+0x13a70). Both states are also read by other DLL code (the grid screen and input, ~+0x13a70-
+  +0x153b3; the held time by the per-frame handler and other dispatch handlers), so the DLL's word still
+  runs after ours on the same arguments (it is still the one that shows the grid and keeps the time held),
+  and its state, found through its words' memory operands, is compared. Test switch DRTC_TEST_CHEAT_WORDS=1.
+  `node tests/cheat-words.test.js`: 14 checks. Scratch copy: 1029 entries (cut to 1024), 2025 loot, long
+  texts, a hold sequence on a changing time: 10236 checks, 0 mismatches. Bench: no errors.
+  **What the census's "three slots and the flag" are** (dumped at dr_rare_init's return; the struct .drmod
+  passes: {7, perks, &perk count, traits, &trait count, 0xab0ad0 the original functions, 0xab04a0 the
+  dispatch table, 0xab0b80 a slot, 0xab0b90 (1.0f, ...), 0xa60080 the feature flags, 0xab0a80}): the
+  feature flags (0x3ff before; the DLL writes bit i when `mods/features/<feature i>.df` exists, e.g. 0x12)
+  choose, for each of the 40 dispatch slots (each an exe patch -> a .drmod stub at 0xab0540 + 0x20 i ->
+  jmp [0xab04a0 + 4 i]), the DLL's handler (its table at +0x4bf70, the feature mask at +0x4c010) or the
+  original. With no feature files only slots 15 and 19 (always) and 0xab0b80 are the DLL's: what the census
+  saw. The map (stock-runtime build):
+  - rare-rewards: 0 (also cheats), 1-12, 21, 24, 25 (~4 KB together); main-menu: 13, 14 (also
+    vehicle-seats), 35, 36; cheats: 0, 20; vehicle-seats: 14, 22, 23, 31-33 (~2.4 KB); mouse-bindings: 16-18,
+    26-30, 34, 37 (mouse.js's since step 34); map-builder: 38, 39.
+  - 15 (always, +0x91b0): wraps an imported function the exe calls through [0xa42720] (the event poll),
+    running the DLL's input filter (+0x15090) on what it returns; a used event is cleared.
+  - 19 (always, +0x9940, ~25 KB): the per-frame handler (0x404010).
+  - 0xab0b80 (+0x118f0, ~950 instructions): called by `.drmod`'s own code (5 sites) with (object, mode).
+  So most of the DLL is these handlers, not its words: steps 44-45 as planned, then (owner to confirm)
+  the handlers one feature at a time (rare-rewards, cheats with the grid screen, vehicle-seats,
+  main-menu, map-builder; 15, 19 and 0xab0b80 alongside whichever they serve), before step 46 (no DLL).
+- 44 (done): `frida/src/modules/qa-words.js`. The DLL's test words that only set what its own per-frame code
+  then acts on (the feature pack's own QA flows; our Online Mod/tests/*.df use our qa-title.js words, not
+  these): dr-title-test-cursor (a flag), dr-title-test-cars (-- 120), dr-mouse-arm-test (binds actions 5 / 6
+  to 0x105 / 0x200 through the game's 0x430b60, saves with 0x474f20; -- 1), and with DRTC_RARE_QA_FILE
+  dr-qa-title-extra / arm-gameplay / arm-vehicle (vehicle-seats) / arm-cosmetics / display ( n -- ) /
+  default-preferences / map-builder (map-builder) / mouse-aim ( n -- ) (mouse) (a flag, a value, the time).
+  These are taken over where the DLL defines them: dr_rare_init's calls to the game's define (0x4242a0) are
+  watched while it runs and get our function (theirs kept): the QA file runs inside dr_rare_init, before
+  any later wiring could. Ours keeps the values; the DLL's function runs after it and its stores (found from
+  its own mov instructions) are compared (times within 2 s). The QA file runner: first boot only, "rb", at
+  most 0x4e1f bytes, up to a NUL, evaluated whole; ours prepares the same text and it is compared with what
+  dr_rare_init evaluates (its evaluate calls watched too); `runQaFile` is for step 46. The log
+  (dr-rare-unlocks.log): fopen "a" + "%s\n" in text mode, so CRLF lines: RareCollection.appendLog wrote
+  LF (only used without the DLL): it now writes them as the DLL does ('ab', CRLF); `readyLine` is the
+  startup line for step 46. Left to the DLL (they test its own handlers; they go with those):
+  dr-mouse-test, dr-mouse-persist-test, dr-rare-test-cosmetics. Test switch DRTC_TEST_QA_WORDS=1 (with
+  DRTC_RARE_QA_FILE for the QA words). `node tests/qa-words.test.js`: 11 checks. Scratch copy (with
+  vehicle-seats / map-builder / mouse-bindings feature files added for the run, then removed): all 8 QA words
+  and the QA file, then the 3 others twice and a log line read back: 26 checks, 0 mismatches. Bench: no
+  errors.
+- 45 (investigated; nothing to port on its own): the hotkeys, the ini and the window / COM part are not
+  separate code: each is inside a feature's handlers. Found from the DLL's `call [IAT]` sites (owners by the
+  nearest known function) and the strings near them; a runtime trace of those APIs on the title screen saw
+  no calls (they run only on those features' screens):
+  - Hotkeys: GetAsyncKeyState only in slot 14's handler (+0x8e60, main-menu / vehicle-seats): the four arrow
+    keys (VK 0x25-0x28), only while the game's window is in front (GetForegroundWindow +
+    GetWindowThreadProcessId).
+  - Ini: the main-menu feature's text size: `%APPDATA%\.madgarden\DR2C\menu-ui.ini`, [Display] TextPercent =
+    70 + 10 i (the older TextSize 0-4 read as 80 + 10 n, else 90; loaded by +0x18f90); one write is the
+    slider's, the other four writes and the read are its Options self-test ("Slider step or persistence
+    failed"). Our text-size.js is the same preference in `online-ui.ini`: with the main-menu feature on there
+    are two text sizes (decided at the main-menu port: one, see below).
+  - Window / COM: the map-builder feature's Map / Tileset Builder: a child window hosting WebView2
+    (CreateCoreWebView2EnvironmentWithOptions, SDL_GetWindowWMInfo for the parent, CoInitializeEx,
+    virtual hosts editor. / art. / rooms.mapbuilder.test, DRTC_MAP_BUILDER_QA), ~+0x17c00-+0x18900.
+  - VirtualProtect / VirtualQuery: the MinGW runtime's pseudo-relocator at load, not a feature.
+  So the rest of the DLL is its handlers; the order (owner confirmed 2026-12-07): main-menu next
+  (slots 13, 14, 35, 36, the arrow keys, the text size), then rare-rewards, cheats (with the grid screen),
+  vehicle-seats, map-builder (WebView2), with 15, 19 and 0xab0b80 alongside whichever they serve; then 46.
+- 45, main-menu (done): `frida/src/modules/main-menu.js`, the main-menu feature's four dispatch handlers in JS
+  (plain JS, not a CModule: slot 36 is every text span, as text-size.js's span wrapper already is; JS
+  doubles are the DLL's SSE arithmetic exactly). On the alternate title menu (screens 0x4d145c / 0x4d147c):
+  - 13 (0x4321b0, a player's pointer at x, y): over no button (0x431460) that player's hovered button
+    (0x79da80 + 0x38 i, +0x34) is cleared instead.
+  - 14 (0x431b60, a player's cursor step; also vehicle-seats): W A S D / arrows held (GetAsyncKeyState,
+    only with the game's window in front) mark keyboard use; a pointer move or mouse button clears it. A
+    select (last argument set) on a real, shown button: with the keyboard in use, as before; with the mouse
+    only player 1, only on the button under the pointer, the cursor placed on it (its centre; its size
+    +0x28 / +0x2c over the unit, put back after). Player 1's step is held on two seat screens while the
+    DLL's vehicle-seats state (+0x14bf60, +0x14bf74) is set (read from the DLL until that feature is ported).
+  - 35 (0x41bc00, the button list's draw): the button under the pointer, the time, and a mark for 36 (the
+    exe's cell 0xab0a80, dr_rare_init's struct +0x28, holds the button being drawn).
+  - 36 (0x403630, Draw.Span) inside a button: drawn at the menu text size ((70 + 10 level) %; not with flag
+    bit 30), kept inside the button (cut at the last whole
+    character; centred text that is too wide is drawn from the left), and the hovered button's label
+    scrolls when too wide: ".." at the cut ends, still for 450 ms, 36 units a second, 600 ms at the end
+    (fmod of the time since that label was first seen), one scrolling label a frame.
+  They replace the DLL's in the dispatch table after each dr_rare_init, when the feature is on and the
+  DLL's slots are the known ones. One text size (owner's choice): the DLL's own copy (+0x18f90 from its
+  per-frame handler, slot 19: menu-ui.ini, its Options slider +0x1a3d0, the button gaps and display-mode
+  captions: what text-size.js does with online-ui.ini) is replaced with nothing; slot 36 uses
+  text-size.js's level and scales only draws text-size.js isn't already scaling (before, a label in the
+  list got both scales and Options had two sliders); text-size.js takes a menu-ui.ini setting when
+  online-ui.ini has none, and saves to online-ui.ini. Left to the DLL: its QA flows that test these
+  (+0x1ad50, +0x1ae80, +0x1ccb0, inside slot 19; the Options one now fails, as its slider is gone: QA
+  runs only). Scratch (main-menu.df, menu-ui.ini at 120 %, no online-ui.ini): one slider, 120 %. A/B (DRTC_TEST_MAIN_MENU=1 / 2): the DLL's handlers stay; at each of their calls this
+  code runs on a shadow of what it writes (its calls of the originals recorded, the DLL's seen through
+  the originals' trampolines), compared after, then the DLL's state carried on as ours; =2 also drives
+  the title (SDL motion events onto each button, a long one-word label, the Down arrow held through
+  GetAsyncKeyState / GetWindowThreadProcessId answers, player 1's selection set): scratch copy with
+  main-menu.df: 1037580 checks, 0 mismatches, every path but three (a seat screen, no room at all,
+  another player's mouse select: in the unit test). =3: driven, with ours in the slots (screenshots: the
+  label scrolls while hovered, cut otherwise). `node tests/main-menu.test.js`: 50 checks (with the ini
+  rules, text-size.js's textLevel). Bench (its
+  copies turn main-menu on): ours in the slots in both, no errors.
+- 45, rare-rewards part 1 (done): `frida/src/modules/rare-rewards.js`. A character may wear a collected rare's
+  parts: an appearance field (+0xbe, +0xc6, +0xc8, +0xca, +0xc4, +0xc0, +0xc2) holding 0x4000 + i names
+  collection entry i; the DLL wraps the game's functions that read them. Ported (each slot: the game function):
+  - 5 (0x42b170, eax = a character's index; the character maker's preview): the rare ids zeroed for the
+    original, put back after (those still collected).
+  - 6 (0x4609e0, a, char, c; draws a character): the 0x44 bytes from +0x94 saved; the rare head entries
+    remembered for 24 (+0xc0's if its second look may be a first head part, +0xc2's if a second: the DLL's
+    table +0x4c1b0, a byte per special for small / large bodies, bit 0 any body part = rare-collection.js's
+    fits); the ids resolved as dr_party_appearance (mode 0) keeping +0xd0 / +0xd6; the original; all put back.
+  - 7 (0x45b580, a, char), 12 (0x45cff0, char, b, c, d): resolved (mode 1) around the original.
+  - 8 (0x429a30, char, x): resolved (mode 1); with a special (+0xd4) the sprite ((x | 0x7fffffe) + 7 special)
+    * 32 + the body's table (0x86c96c, or 0x86ca3c + 32 [0x86c8b0] for a large body), else the original.
+  - 24 (its original is a bare ret; called while 6's original draws: a, b, out +0x10 / +0x14 / +0x18): for
+    the character 6 remembered, the head entries' sprites; in the DLL's cosmetics QA (its +0x14fc64) two
+    different entries set its +0x152cd4 (written into the DLL while it is there: its per-frame code reads it).
+  - 25 (0x42be70, the "Custom Character" screen's function): every collected rare's perk and trait into the
+    lists (recruit.js's register, the DLL's +0x2960), then the original with its arguments untouched (a
+    thunk: call, then jmp through the original; 5's is push eax / call too).
+  Slot masks (+0x4c010) and feature names (+0x4c3cc) read from the DLL file: bit 1 rare-rewards for 1-12, 21,
+  24, 25; slot 0 is rare-rewards (the collect, rare-collection.js's) and cheats (bit 2: the one-use next
+  survivor guarantee, "dr-next-recruit-apply"), so it goes with cheats; 4 (a picker: fills the DLL's grid list
+  +0x491e8, opens its screen +0x13a70) goes with the grid screen (cheats). Left for part 2: 1-3 (the
+  appearance arrows: rare ids in the cycle), 9-11 (the rare perk / trait markers), 21.
+  One hook after dr_rare_init (`frida/src/rare-init.js`; main-menu.js uses it too): a listener attached there
+  after qa-words.js's never had its onLeave called (that onLeave detaches listeners).
+  A/B (DRTC_TEST_RARE_REWARDS=1 / 2): at each DLL handler, ours on a byte overlay; at the original's
+  trampoline what the original sees (the character's 0x44 bytes, 6's remembered entries, 25's lists) and
+  what is left after are compared, the DLL's state carried on. =2 also puts collected rares' parts on the
+  party and the characters the slots saw, and clicks through the character maker with SDL pointer events
+  (Random, an arrow, the HEAD / BODY tab, PERK and a perk; calls made from the JS would pass Interceptor's
+  hooks by). Scratch copy (6 rares, `cyoa{ do-char-maker }`): 69070 checks, 0 mismatches; 5, 6 (all four
+  head cases), 7, 12, 24, 25 ran; 8 didn't (nothing on these screens calls 0x429a30: in the unit test).
+  =3 live: the maker's preview wears the rares' parts, no errors. `node tests/rare-rewards.test.js`: 377
+  checks (the part table against the DLL's bytes). Bench (rare-rewards off there; main-menu through the
+  shared hook): join, the run, the guest draws the host's world, no errors in either copy. (The bench needs
+  the Steam client running: the fake Steam forwards SteamAPI_Init to the real DLL.)
+- 45, rare-rewards part 2 (done): the rest of the feature's slots in `rare-rewards.js`:
+  - 1, 2, 3 (0x42b6a0 / 0x42b720 / 0x42b7b0, b, event: the maker's appearance arrows right / left, and the
+    label, which goes left when clicked left of its centre): on a click the field (b +0xe8, a character's
+    part) steps through its b +0xfc plain values, then each collected rare offering that part kind (the DLL's
+    +0x18a20, field to kind by its +0x5b6f0), wrapping (a rare not offered there counts as 0); then the
+    generic button handler (0x47acf0, 3) and b +0xf8 (field, b +4). Event 0 on a rare id: the generic
+    handler only. Anything else: the original.
+  - 9 (0x489120, an entry of the perk / trait list; b +4 modulo the list), 10 / 11 (0x42b9e0 / 0x42b910: the
+    maker's PERK / TRAIT, the current character's +0x44 / +0x6c by name): the original, then on its draw (6)
+    a rare's record (+0x12c) gets a gold frame (0x447e10, the button's size over the unit [0x4d14ac] less 1;
+    the draw state put back); the DLL's cosmetics QA bits (+0x14fc78: 1 / 2 the buttons, 4 << kind the list).
+  - 21 (0x4341a0, a record's description +0x28): a rare's description (recruit.js's rareDesc, the DLL's
+    +0x12f80) instead of its own; no record: an empty text.
+  A/B (=2) as part 1, also comparing the game calls the DLL makes (the button handler, the callbacks, the
+  frame's draw calls, filtered by return address) and the field as the DLL's step left it (before the
+  game's callback, which runs on its side only). The drive now also writes a rare's perk / trait name into
+  the maker's character, clicks PERK, pages the list (0x488f20, its +4 = 1) to a rare's entry and opens its
+  description. Scratch copy: 406268 checks, 0 mismatches; 1-3 (from a rare, to a rare), 9 (and its frame),
+  10, 11, 21 (a rare) ran. One run showed one slot 1 field mismatch that didn't come back in four; the DLL's
+  +0x18a20 called beside ours for every rare and kind: the same; the check now logs the details if it does.
+  =3 live: the gold frames on TRAIT and on the rare perks in the list, the rare part's label gold, the
+  rare's description. `node tests/rare-rewards.test.js`: 428 checks (the arrows' edges, the frame's sizes,
+  21's cases). Bench: join, the run, the guest draws the host's world, no errors. Left: 0 and 4 (cheats).
+- 45, cheats part 1 (done): `frida/src/modules/cheats.js`, the cheats feature's slots 0 and 20:
+  - 0 (0x4492f0, i, b: a character joins the party, the scripts' `.recruit`; its prologue moved to the
+    trampoline 0xab0540): the character (0x428ae0 (i)) looked at before; the original; the rare collect on
+    it (rare-collection.js's capture, which also hands it to the DLL's +0x1420 and compares: so a rare
+    recruited in play now reaches the JS collection too; before, only the DLL's slot 0 collected it); then,
+    with cheats on, no starting party being made, a character that wasn't there before (+0xf 2, +0x14),
+    alive, +0x96 0: the queued next-survivor perk / trait found by name in the lists and written to +0x44 /
+    +0x6c where its record has an apply word (+0x134); when one was: the queue cleared (the DLL's copy too)
+    and saved (recruit.js's saveQueue(own)), "<i> #c <1|2|3> dr-next-recruit-apply" evaluated, the log line
+    "Applied and cleared the one-use next survivor guarantee". In when rare-rewards or cheats is on (slot
+    0's mask is both).
+  - 20 (0x4488a0, the mission's time step): held (cheat-words.js's dr-hold-mission-time) the time put back;
+    with a snapshot, 0x9d62c8 (4 bytes) and 0x9d62d0 (6 doubles) put back instead of the original; else the
+    original and (held) the snapshot taken. The DLL's per-frame handler and QA flows read the hold state
+    (+0xe91a4-+0xe91e3): ours writes its snapshot there too.
+  recruit.js's dr-recruit-starting! counter misses the calls the scripts make right after a VM boot (the
+  start of a run, before recruit.js has put its words in: the DLL's had 2, recruit.js's 0); while the DLL
+  is there slot 0 takes the DLL's. For 46 (no DLL) recruit.js's words have to go in before the scripts run.
+  A/B (DRTC_TEST_CHEATS=1 / 2) without Interceptor (calls made from inside a hook's callback pass its hooks
+  by, and the test's evaluations run in the frame hook's): ours in the dispatch slot calls the DLL's handler,
+  ours in the originals table the original; ours runs after on what it would have seen (the character
+  before, the names after the original, the queue, the hold state), its writes and evaluation compared. The
+  DLL's evaluate is watched with Interceptor, the drive (=2 / 3) run from a test-only thunk in slot 19 (the
+  game's own call) so that hook fires. Scratch copy (cheats.df added there): a perk, a trait, both, a rare's,
+  none queued, survivors recruited: 0 mismatches; applied 1, 2, 3 and not-a-new-recruit ran. Bench with the
+  host's A/B (`two_copies.ps1 -Features cheats`, new: mods/features/<name>.df written after the prepare
+  step, which removes it on the next run) and the mission time held / let go twice: 89108 checks, 0
+  mismatches; 20's run, snapshot and held paths. =3 live: the guarantees applied, the queue file written,
+  the log lines. `node tests/cheats.test.js`: 34 checks. Bench: no errors. Left: 4 and the grid screen (part
+  2).
+- 45, cheats part 2a (done): `frida/src/modules/grid-screen.js`, the DLL's picker-grid screen (cheats.df's
+  dr-grid-* words; the DLL's +0x13a70 builder, +0x13f20 BACK, +0x13f70 cells, +0x14650 scrollbar, +0x14920
+  hover panel, the grid part of slot 15's event filter +0x15090 (wheel 2 rows, Page Down / Up 12, Escape),
+  the per-frame entry under the pointer (its per-frame handler, +0xa555)). Its state: entries +0xe91e8 (not
+  +0x491e8), the rest +0x14a1e8 - +0x14a2dc. Live: our own copy of that state, our handlers, slot 15
+  wrapped (whatever was there first, then ours), the pointer found in tick; cheat-words.js's dr-grid-open
+  opens ours (the DLL's word not run); the DLL's slot 4 still opens its own screen (part 2b). cheat-words.js:
+  the title as snprintf leaves it (the bytes after its NUL kept: an A/B difference only).
+  A/B (DRTC_TEST_GRID=1): Interceptor on the DLL's handlers (the game calls them from its own loop) and on
+  the game functions they call (filtered by return address); ours runs at their leave on what they saw (the
+  state, the scene, the pointer, the widget: closing the screen reuses it), its calls and writes compared.
+  The drive (=1 / 2): on the title, ten grids of 0 - 400 entries opened by the words; SDL motion, wheel, key
+  and button events: hover, scroll, page keys, the scrollbar, a pick / Escape / BACK. Scratch copy:
+  1287510 checks, 0 mismatches; every path ran (the entry under the pointer is checked only when the pointer
+  hasn't just moved and the screen wasn't just built: the DLL found it earlier in the frame). =2 live: the
+  same rounds, no errors; screenshot: the cells, gold frames, the thumb, the hover panel's lines and loot.
+  `node tests/grid-screen.test.js`: 76 checks. Bench (`-Features cheats`): the screen in JS on both copies,
+  the run, the guest draws the host's world, no errors. Left: slot 4 (part 2b: the maker's picker label, opening
+  the grid with the parts on offer; kind >= 0's paths in the cells: the green current value, the part set,
+  the maker refreshed, fitted / scaled names).
+- 45, cheats part 2b-1 (done): slot 4 (0x42bbf0, the character maker's picker label; the DLL's +0x7d60) in
+  `frida/src/modules/rare-rewards.js` (the rare-rewards feature's switch: its jump table +0x4b018 by the
+  field b +0x110): event 2 answers 1; event 7 draws the value's name (the DLL's +0x18b00; its tables
+  generated into `frida/src/modules/picker-names.js`: plain names by body and kind, "NO ..." for 0, a rare's
+  "<OWNER>'S <look>" upper-cased), a rare gold-tinted, the main-menu feature's fitted text or scaled to 1.8 x
+  the label, the cosmetics QA bit; event 3 opens the grid (grid-screen.js's while it runs live, else the
+  DLL's) on the kind's title with the arrow's plain values and each collected rare offering the kind, each
+  with its sprite cell (the PICK table) and the face-sharing hover text (the DLL's +0x12af0). The names
+  overflowing the cells is the DLL's own look (its screenshots). grid-screen.js: its drive leaves the
+  picker's grids alone, the hover check waits after any pointer move, A/B measures a name's width at the
+  DLL's call and keeps the character as the preview saw it. A/B (DRTC_TEST_RARE_REWARDS=2 with
+  DRTC_TEST_GRID=1; the drive clicks the picker labels and picks a cell): rare-rewards 824641 checks,
+  grid-screen 576285, 0 mismatches; kinds 0-6 opened, the cell's part set and scaled names ran.
+  `node tests/rare-rewards.test.js`: 485 checks. Not yet (part 2b-2): a click on the label doesn't come
+  through slot 4: the DLL's slot 15 filter routes it (+0x160a0 press / release, +0x17000 long press;
+  state +0x14be88 - +0x14bea0; fastcall ecx = the event, edx = GetTickCount) to its own +0x7d60, so live
+  the DLL's grid still opens. Found for it: a left press on a valid picker label (screens 0x4d1280 /
+  0x4d1270, [0xa11644] = 0) is remembered (widget, screen, widget generation [0x6ca2e8], time) and the
+  original gets event 1; the release on the same one: >= 350 ms the original's event 2 (HAIR's keeps the
+  HAT), else +0x7d60(w, 3); a move off it, another screen or generation, or window events 7 / 11 / 13 forget
+  it. The filter's [+0x14a738] hook before it is dr_online_key (ours answers 0). The DLL's own QA flow
+  (+0x1b47c - +0x1b65a) feeds made-up events into +0x160a0 too. Plan: replace +0x160a0 (Interceptor.replace,
+  fastcall) with ours keeping its state where the DLL keeps it; A/B with long presses and moves in the drive.
+- 2026-12-08 (owner): ports of the features that need a mods/features/<name>.df (vehicle-seats, map-builder,
+  mouse-bindings' rest, 2b-2) are on hold; next is what the DLL does with no feature files, for step 46.
+- 46, investigated (no feature files; a scratch copy with its .df files moved away, title then a run
+  started): Stalker on the DLL only (other modules excluded) over slot 15 (+0x91b0), slot 19 (+0x9940) and
+  +0x118f0 (0xab0b80's) saw 56 blocks of the DLL run. (Stalker froze the game a few seconds into the run
+  each time; the block list was complete by then: no new blocks after the run's first frames.)
+  - 15: the original poll, then the filter, where with no features nothing applies: QA modes off
+    (+0x14a744, +0x14a74c), the grid not shown, [+0x14a738] = dr_online_key (ours answers 0), no feature
+    bits (2, 8, 0x20). With no DLL: the original poll alone.
+  - 19: idle QA watchdogs (map-builder test +0x1504a4, gameplay QA +0x152b40, vehicle QA +0x152b98, title
+    extra +0x152bb4, picker press +0x14be88, cosmetics +0x14fc64, mouse aim +0x152cd8, preferences
+    +0x152cfc / +0x152d04), dr_online_tick through [+0x1504a0] (ours does nothing), the feature-gated parts
+    skipped (flags & 8 / 4 / 0x20, main-menu's text size +0x18f90, +0xe903c = the mouse feature's options
+    file loaded), then the original (originals +0x4c, 0x404010). One part is always on: on screen 0x4d14ec
+    with scene 0x4b4420 / 0x4b4530 / 0x4b4640 (the run's menu: Vehicle / Status / Equip), when no widget
+    has the DLL's handler +0x1a3a0 yet, it adds a button beside the widget [0x86c824] (the top right one,
+    0x47b820): 0x41cb70(0, 0, 0, "", +0x1a3a0), the old one moved left and the new one right by 0.51 of the
+    width, widths 0.7 (+0x4b084 0.51f, +0x4b088 0.7f; 0x41ca70 width, 0x41caf0 height), +0xfc = [0x86c884]
+    (its icon: the wrench). Its handler: event 3 = the generic button (0x47acf0, 3) and a flag (+0x1504b4);
+    others 0x47c050. Next frame with the flag: on 0x4b4420 0x478490(0x4d1374) + 0x474780(0x4d14bc), else
+    0x4749f0, 0x478490(0x4d1400) + 0x474780(0x4d14bc) (to be confirmed: the Options screen, coming back to
+    where it was). So with no DLL that wrench button goes unless JS adds it.
+  - 0xab0b80 (+0x118f0): never called. Its five call sites in `.drmod` (modes 0-4 on 0xab0c80) are all in
+    code that first tests [0xa60080] & 1 (the main-menu feature: its title scene), so it is main-menu's.
+  - Owner (2026-12-08): the wrench button is skipped for now too.
+  - Tried with no DLL (the scratch copy's dr_rare_unlocks.dll renamed, no feature files; the title, then
+    `start-the-actual-game-here`): `.drmod` skips it (GetProcAddress fails, [0xab0c00] stays 0), the game
+    boots, the run starts and its menu is drawn (no wrench), no errors. The scripts declare every word the
+    DLL sets (`defer` in base.df and mods/cheats.df, defaults noop / drop / dr-no-rare-reset /
+    dr-no-*-picker), so with no DLL those defaults run. Nothing in JS fires: the modules wait for the DLL
+    (afterRareInit, or a `*-native` marker word it defines), so the log lacks the recruit / rare / cheat / QA
+    "in JS" lines. Used with no feature file: dr-recruit-starting! (game-start / game-load),
+    dr-clear-rare-rewards (ztown-npc), dr-rare-refresh (perkdef); the rest only from feature files.
+    That copy still had three feature files (cheats, rare-recruitment, rare-rewards): with no DLL their
+    switches stay 1 and `.drmod`'s flags stay 0x3ff (main-menu's title scene came up; rare-collection.js
+    read 6 rares, rightly for rare-rewards on).
+  - Done (`frida/src/modules/no-dll.js`): when the install has no dr_rare_unlocks.dll, native.js's boot
+    hook (right after the game's boot function, where `.drmod` calls dr_rare_init) runs it each VM boot:
+    every dr-feature-* switch back to 0 and the flags at 0xa60080 to 0 (the features' handlers need the
+    DLL: their files are left off, logged once), the marker dr-rare-refresh-native defined, then at once
+    rare-collection.js / recruit.js / rare-words.js / cheat-words.js wired (their no-DLL branches),
+    qa-words.js's withoutDll (the 3 words, the QA-file ones with DRTC_RARE_QA_FILE, the QA file on the
+    first boot), and the "Collection ready" log line. With the DLL it does nothing.
+    Scratch copy, A/B with no feature files, title then a run: the logs give the same counts (0 rares, 32
+    perks, 33 traits, 5 of 5 cheat words, 3 QA words) and the screens match, but for the wrench button.
+    With feature files and no DLL: the stock title, features off, no errors.
+  - The stock exe (no .drmod, e.g. DeathRoadToCanada_frida): no-dll.js does nothing (0xa60080 isn't
+    mapped there; first try wrote it and faulted).
+  - Can `.drmod` go too? (2026-12-08, stock prog.exe vs the pack's, section by section): only .text
+    differs, 364 runs (1293 bytes): 42 jumps into the dispatch stubs, 32 jumps / calls into `.drmod`'s own
+    code (0xa618b0..0xa62430 and 0xab0a40..0xab3560, e.g. 0x4901a6 -> 0xab0c60 the dr_rare_init call),
+    256 instructions repointed from the game's arrays to bigger ones in `.drmod` (0x962844.. ->
+    0xa61474.., 0x871540 -> 0xa62470, 0x876340 -> 0xa89470, ...), 34 constants (`cmp x, 4` -> 8 and 3 -> 7, likely
+    the party limit, record sizes 0x4e08 -> 0x27008, 0x9c10 -> 0x4e010, 0x140 -> 0x280). `.drmod` is 0x53572
+    bytes but only 7652 non-zero: initial data at 0xa61000..0xa62fff, code at 0xab0000..0xab3572; the
+    rest is the zeroed bigger arrays. So it is the feature pack's exe side (likely the bigger party), not just the DLL's
+    loader: removing it means JS doing the same to the stock exe at spawn (reserve 0xa60000, write the
+    364 patches, the 32 hooked pieces of code and the initial data).
+- 47, part 1 (owner, 2026-12-08: the JS patches the stock exe at spawn): `frida/src/drmod.js`, run by
+  index.js before the host installs anything. With DRTC_TEST_DRMOD_FROM=<a copy of the pack's exe> and no
+  `.drmod` mapped, it reads that exe, takes its section and the .text runs that differ from the running
+  exe (refused if the sizes differ, `.drmod` isn't at 0xa60000 or more than 4096 bytes differ), puts the
+  section at 0xa60000 and writes the runs. 0xa60000 is taken in the stock exe's process: Windows puts the
+  main thread's stack (2 MB reserve, the exe's SizeOfStackReserve) right after the image, which ends there
+  (the pack's longer image pushes it on). The stack grows down from 0xc60000, so its lowest 0x54000 bytes
+  are committed for `.drmod` and the thread's stack floor (32-bit TEB +0xe0c, DeallocationStack, found by
+  its value) raised to 0xab4000: a stack 1.7 MB deep overflows as usual instead of running into it.
+  `node tests/drmod.test.js`: 14 checks. Scratch copy (the pack's scripts, DLL, three feature files),
+  title then a run: the stock exe + this and the pack's exe give the same log lines and screens (the
+  rare-rewards / cheats slots in JS, Mod tab, wrench); stock exe + this + no DLL: as the pack's exe with
+  no DLL. (One no-DLL run stood at Multiplayer Settings at 42 s; the rerun didn't: likely the desk's
+  mouse over the window.) Next: the bytes from JS instead of the pack's exe (the dispatch stubs, the 32
+  hooked pieces, the initial data, the bigger arrays anywhere), piece by piece, compared with these.
 
 **2026-12-04: Frida host, step 1 (`frida/`, see frida/README.md).** JavaScript now drives dr_online.dll
 instead of the feature pack's closed bridge: new exports `drt_claim_host/start/tick/key/stop/status`;

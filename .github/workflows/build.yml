@@ -5,27 +5,35 @@ on:
     branches: [main]
 jobs:
   build:
-    runs-on: windows-latest
-    defaults:
-      run:
-        shell: bash
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Zig 0.14.1
-        run: |
-          curl -sSL -o zig.zip https://ziglang.org/download/0.14.1/zig-x86_64-windows-0.14.1.zip
-          unzip -q zig.zip -d "$RUNNER_TEMP"
-      - name: Steamworks headers
-        run: |
-          curl -sSL -o sdk.zip https://github.com/rlabrecque/SteamworksSDK/archive/df2baabf574a738ef1ea90a7e89339107fc0a279.zip
-          unzip -q sdk.zip -d "$RUNNER_TEMP" && mv "$RUNNER_TEMP/SteamworksSDK-df2baabf574a738ef1ea90a7e89339107fc0a279" "$RUNNER_TEMP/sdk"
-      - name: Build the DLL (runs the protocol tests first)
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      # --ignore-scripts skips the postinstall (an unpinned pipx install of frida-tools); it is pinned below
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+      # dist/main.js is built by frida-tools' frida-compile (as in dr2c-mod-loader), the version tested locally
+      - name: Install frida-tools
         env:
-          ZIG: ${{ runner.temp }}/zig-x86_64-windows-0.14.1/zig.exe
-          STEAMWORKS: ${{ runner.temp }}/sdk/public/steam
-          ZIG_CACHE: ${{ runner.temp }}
-        run: bash tools/build_dll.sh
+          FRIDA_TOOLS_VERSION: 14.10.2
+          FRIDA_VERSION: 17.11.0
+        run: |
+          pipx install "frida-tools==${FRIDA_TOOLS_VERSION}"
+          pipx inject --force frida-tools "frida==${FRIDA_VERSION}"
+          actual=$(frida-compile --version)
+          echo "frida-compile ${actual} at $(command -v frida-compile)"
+          if [ "${actual}" != "${FRIDA_VERSION}" ]; then
+            echo "::error::Expected Frida ${FRIDA_VERSION}, got ${actual}"
+            exit 1
+          fi
+      - name: Build the JS host
+        run: npm run build
+      - name: Tests
+        run: npm test
       - uses: actions/upload-artifact@v4
         with:
-          name: dr_online.dll
-          path: target/online/dr_online.dll
+          name: drt-online.js
+          path: dist/main.js

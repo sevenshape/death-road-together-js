@@ -1,29 +1,39 @@
-param([switch]$Windowed,[switch]$Probe,[switch]$HostTest,[switch]$SmokeTest,[switch]$TitleTest,[switch]$PrepareOnly,[switch]$Vanilla,[switch]$Installed,[ValidatePattern('^[0-9]{1,20}$')][string]$ConnectLobby,[string]$Frida)
+param([switch]$Windowed,[switch]$Probe,[switch]$HostTest,[switch]$SmokeTest,[switch]$TitleTest,[switch]$PrepareOnly,[switch]$Vanilla,[ValidatePattern('^[0-9]{1,20}$')][string]$ConnectLobby,[string]$Frida,[switch]$NoCloud)
 $ErrorActionPreference='Stop'
 $root=[IO.Path]::GetFullPath($PSScriptRoot)
+if($Frida){$Frida=(Resolve-Path -LiteralPath $Frida).Path}
 . (Join-Path $root 'Sync Online.ps1')
 . (Join-Path $root 'Cloud Profile.ps1')
 $priorAudioDriver=$env:SDL_AUDIODRIVER
+# Start Game.ps1 (32-bit PowerShell): the game with the JS host (dr_online.dll beside it) loaded before it runs
+function Start-OnlineGame([string]$exe,[string]$show){
+    $ps=Join-Path $env:SystemRoot 'SysWOW64\WindowsPowerShell\v1.0\powershell.exe'
+    if(!(Test-Path -LiteralPath $ps)){$ps='powershell.exe'}
+    $lines=@(& $ps -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $root 'Start Game.ps1') -Exe $exe -Dll (Join-Path (Split-Path -Parent $exe) 'dr_online.dll') -Show $show)
+    foreach($line in $lines){if("$line" -like 'note: *'){Write-Warning "$line".Substring(6)}}
+    $id="$(if($lines.Count){$lines[-1]})".Trim()
+    if($LASTEXITCODE -ne 0 -or $id -notmatch '^[0-9]+$'){throw "The game did not start: $($lines -join ' ')"}
+    $p=Get-Process -Id ([int]$id)
+    $null=$p.Handle # (keeps the exit code: without an open handle ExitCode is empty after exit)
+    return $p
+}
 $lock=Online-Lock
 try {
     if($SmokeTest -or $TitleTest -or $Probe -or $HostTest){$env:SDL_AUDIODRIVER='dummy'}
-    $useInstalled=!$Vanilla -and ($Installed -or (Test-Path -LiteralPath $directReceipt))
-    if($Vanilla -and (Test-Path -LiteralPath $directReceipt) -and !(Test-Path -LiteralPath (Join-Path $root 'config/vanilla-game.txt'))){
-        $useInstalled=(Online-DirectState).stock_source -eq $true
-    }
-    $state=if($useInstalled){Online-InstalledGame}else{Sync-OnlineGame -Vanilla:$Vanilla}
+    $state=Sync-OnlineGame -Vanilla:$Vanilla
     $env:DRTC_ONLINE_CONFIG=Join-Path $root 'config'
     $env:DRTC_CONNECT_LOBBY=$ConnectLobby
     $game=$state.Game
     $env:DRTC_ONLINE_FINGERPRINT=$state.Fingerprint
     if($PrepareOnly){$state | ConvertTo-Json -Compress;return}
     if($state.Refreshed){Write-Host "Prepared the online game in $($state.Game)."}
-    $exe=if($useInstalled){Join-Path $game 'drtc-game.exe'}else{Join-Path $game 'prog.exe'}
+    $exe=Join-Path $game 'prog.exe'
     $profile=Join-Path $root 'Profile'
     if($SmokeTest -or $TitleTest){$profile=Join-Path $root 'tests\SmokeProfile'}
     $save=Join-Path $profile '.madgarden\DR2C'
     [void][IO.Directory]::CreateDirectory($save)
-    if(!($SmokeTest -or $TitleTest -or $Probe -or $HostTest)){
+    # NoCloud (npm run dev: node utils/run.js): no Steam Cloud transfer of the online profile, either way
+    if(!($SmokeTest -or $TitleTest -or $Probe -or $HostTest -or $NoCloud)){
         $journal=Join-Path $root 'cloud/restore-pending.bin'
         if(Test-Path -LiteralPath $journal){Online-CloudRestore $save $journal}
     }
@@ -53,8 +63,11 @@ try {
     Remove-Item Env:\DRTC_RARE_QA_FILE -ErrorAction SilentlyContinue
     if($Probe -or $HostTest){
         [void][IO.Directory]::CreateDirectory((Join-Path $root 'reports'))
-        $args=@();if($HostTest){$args=@('--host-test')}
-        $proc=Start-Process -FilePath (Join-Path $game 'online-probe.exe') -WorkingDirectory $game -ArgumentList $(if($args.Count){$args}else{'--probe'}) -WindowStyle Hidden -PassThru
+        # Steam Probe.ps1 in 32-bit PowerShell (steam_api.dll is 32-bit), from the game folder
+        $ps=Join-Path $env:SystemRoot 'SysWOW64\WindowsPowerShell\v1.0\powershell.exe'
+        if(!(Test-Path -LiteralPath $ps)){$ps='powershell.exe'}
+        $probeArgs=@('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',('"'+(Join-Path $root 'Steam Probe.ps1')+'"'),'-Op',$(if($HostTest){'host-test'}else{'probe'}),'-Game',('"'+$game+'"'))
+        $proc=Start-Process -FilePath $ps -WorkingDirectory $game -ArgumentList $probeArgs -WindowStyle Hidden -PassThru
         if(-not $proc.WaitForExit(45000)){Stop-Process -Id $proc.Id;throw 'Online probe timed out.'}
         Get-Content -LiteralPath (Join-Path $root 'reports\online-probe.json') -Raw | ConvertFrom-Json | Select-Object interfaces_available,auth_status,relay_status,private_lobby_created,private_listener_created
         if($proc.ExitCode -ne 0){throw "Steam interface probe failed ($($proc.ExitCode)); see reports\online.log."}
@@ -84,16 +97,16 @@ try {
         if($TitleTest){$env:DRTC_RARE_QA_FILE=Join-Path $root 'tests\title.df'}
         $runner=$null
         if($Frida){
-            # Development: the same test with the JS host (frida/dist/index.js) injected; the runner writes the game's id
+            # Development: the same test with the JS host (dist/main.js) injected; the runner writes the game's id
             $pidFile=Join-Path $save 'frida-test.pid';if(Test-Path -LiteralPath $pidFile){Remove-Item -LiteralPath $pidFile}
             $env:DRT_SPAWN_PIDFILE=$pidFile
-            $runner=Start-Process -FilePath 'py' -ArgumentList @('-I',('"'+(Join-Path $Frida 'tools\spawn.py')+'"'),('"'+$exe+'"'),('"'+(Join-Path $Frida 'dist\index.js')+'"')) -WorkingDirectory $game -WindowStyle Hidden -PassThru
+            $runner=Start-Process -FilePath 'node' -ArgumentList @(('"'+(Join-Path $Frida 'utils\run.js')+'"'),'--inject-only','-t',('"'+$exe+'"'),'-s',('"'+(Join-Path $Frida 'dist\main.js')+'"')) -WorkingDirectory $game -WindowStyle Hidden -PassThru
             for($i=0;$i -lt 150 -and -not (Test-Path -LiteralPath $pidFile);$i++){Start-Sleep -Milliseconds 200}
             Remove-Item Env:\DRT_SPAWN_PIDFILE -ErrorAction SilentlyContinue
             if(-not (Test-Path -LiteralPath $pidFile)){Stop-Process -Id $runner.Id -ErrorAction SilentlyContinue;throw 'The game did not start under Frida.'}
             $proc=Get-Process -Id ([int](Get-Content -LiteralPath $pidFile -Raw).Trim())
         }else{
-            $proc=Start-Process -FilePath $exe -WorkingDirectory $game -WindowStyle Hidden -PassThru
+            $proc=Start-OnlineGame $exe 'hidden'
         }
         try{
             $attempts=150;if($TitleTest){$attempts=480}
@@ -111,16 +124,16 @@ try {
         }
     }else{
         $cloudAccount='skip'
-        try{$cloudAccount=Online-SyncSteamProfile $root $game $save $false ''}catch{Write-Warning $_}
+        if(!$NoCloud){try{$cloudAccount=Online-SyncSteamProfile $root $game $save $false ''}catch{Write-Warning $_}}
         # (not Start-Process -Wait: on Windows PowerShell 5.1 that also waits for every process the game starts,
         # including the updater, which then can't get this launcher's lock: the update never finished)
         if($Frida){
-            # Development: start the game under Frida with the JS host (frida/dist/index.js) injected.
-            $spawn=Join-Path $Frida 'tools\spawn.py'
-            $proc=Start-Process -FilePath 'py' -ArgumentList @('-I',('"'+$spawn+'"'),('"'+$exe+'"'),('"'+(Join-Path $Frida 'dist\index.js')+'"')) -WorkingDirectory $game -NoNewWindow -PassThru
+            # Development: start the game under Frida with the JS host (dist/main.js) injected.
+            $run=Join-Path $Frida 'utils\run.js'
+            $proc=Start-Process -FilePath 'node' -ArgumentList @(('"'+$run+'"'),'--inject-only','-t',('"'+$exe+'"'),'-s',('"'+(Join-Path $Frida 'dist\main.js')+'"')) -WorkingDirectory $game -NoNewWindow -PassThru
             $null=$proc.Handle # (keeps the exit code: without an open handle ExitCode is empty after exit)
         }else{
-            $proc=Start-Process -FilePath $exe -WorkingDirectory $game -WindowStyle Normal -PassThru
+            $proc=Start-OnlineGame $exe 'normal'
         }
         $proc.WaitForExit()
         if($proc.ExitCode -ne 0){throw "The game exited with code $($proc.ExitCode)."}
@@ -128,9 +141,6 @@ try {
             try{$null=Online-SyncSteamProfile $root $game $save $true $cloudAccount}catch{Write-Warning $_}
         }
     }
-}catch{
-    if($Installed){[IO.File]::WriteAllText((Join-Path $root 'launch-error.txt'),$_.Exception.Message)}
-    throw
 }finally{
     Remove-Item Env:\DRTC_ONLINE_FINGERPRINT -ErrorAction SilentlyContinue
     $env:SDL_AUDIODRIVER=$priorAudioDriver
