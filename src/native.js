@@ -12,6 +12,7 @@ const vm = require('./vm');
 const win = require('./win32');
 const { Catalog, validCharacter } = require('./modules/characters');
 const { isLobbyId } = require('./modules/invite-code');
+const { labelText, t: i18nText } = require('./modules/i18n');
 const { SteamLayer } = require('./steam');
 // Version: the protocol the lobby advertises
 const { parseAccessIds, VersionText: Version, Type: T } = require('./protocol');
@@ -257,7 +258,8 @@ class OnlineCore {
 
     // ---- status and logs ----
     statusText() { return this.status; }
-    setStatus(text) { this.status = String(text).slice(0, 255); this.logLine(this.status); }
+    // (the log in English; on screen in the game's language: `shown` for a text with something put in)
+    setStatus(text, shown = i18nText(String(text))) { this.status = shown.slice(0, 255); this.logLine(String(text).slice(0, 255)); }
     logLine(text) {
         try {
             if (!this.onlineLog) this.onlineLog = new File(`${this.saveDir}\\online.log`, 'a');
@@ -266,7 +268,7 @@ class OnlineCore {
     }
     log(text) { this.logLine(text); log.info(text); }
     configDir() { return this.configDirectory; }
-    showInviteStatus(text) { this.setStatus(text); this.inviteNotice = this.gameMode; }
+    showInviteStatus(text, shown) { this.setStatus(text, shown); this.inviteNotice = this.gameMode; }
     report() {
         const ready = [0, 1, 2].some(i => this.steam.peerReady(i));
         const text = `{\n "interfaces_available":${this.available},\n "self_steam_id":"${this.selfId()}",\n "auth_status":${this.st.add(28).readS32()},\n` +
@@ -429,7 +431,7 @@ class OnlineCore {
             const why = { 2: 'it no longer exists', 3: 'not allowed (needs an invite or friend)', 4: "it's full", 6: 'banned', 7: 'limited account', 8: 'clan disabled',
                 9: 'community ban', 10: 'blocked you', 11: 'you blocked them', [-1]: 'no answer' }[code] || 'error';
             const t = `Couldn't join the lobby (Steam: ${why}). Ask your friend for a new invite or code.`;
-            this.logLine(t); this.js.progressClear(); this.approvedHost = this.acceptedLobby = ZERO; this.showInviteStatus(t); return;
+            this.logLine(t); this.js.progressClear(); this.approvedHost = this.acceptedLobby = ZERO; this.showInviteStatus(t, i18nText("Couldn't join the lobby (Steam: {0}). Ask your friend for a new invite or code.", i18nText(why))); return;
         }
         if (this.gameMode) this.dismissLocalPanel();
         const lobby = this.lobbyId(), host = this.hostId();
@@ -996,7 +998,7 @@ class OnlineCore {
     // ---- the vote's shared state (vote_game.h) ----
     voteShowing() { return this.m.ballot.readU32() !== 0 || this.m.prompt.readU32() !== 0; }
     voteModal() { const s = this.state(); return s === 0x4d1354 || s === 0x4d1344; }
-    voteSettingsPage() { return this.flag('localMenu') && this.voteModal() ? (ptr(0x433c82).readPointer().readCString() || '') : ''; }
+    voteSettingsPage() { return this.flag('localMenu') && this.voteModal() ? (labelText(ptr(0x433c82).readPointer()) || '') : ''; }
     dismissLocalPanel() { if (this.flag('localMenu') && this.voteModal()) this.game.close(); }
     voteMembers() { let mask = 1; for (let i = 1; i < 4; i++) if (this.steam.peerReady(i - 1)) mask |= 1 << i; return mask; }
     voteSettings() {

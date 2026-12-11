@@ -12,6 +12,7 @@
 
 const log = require('../log');
 const win = () => require('../win32'); // (lazy: Node loads this file for textLevel's test)
+const { labelText, label: i18nLabel } = require('./i18n');
 
 const f = Math.fround;
 const fabs = Math.abs;
@@ -41,7 +42,7 @@ class TextSize {
         const k = Process.getModuleByName('kernel32.dll');
         this.getInt = new NativeFunction(k.getExportByName('GetPrivateProfileIntA'), 'uint32', ['pointer', 'pointer', 'int', 'pointer'], 'stdcall');
         this.writeString = new NativeFunction(k.getExportByName('WritePrivateProfileStringA'), 'int', ['pointer', 'pointer', 'pointer', 'pointer'], 'stdcall');
-        this.labels = LABELS.map(s => Memory.allocAnsiString(s));
+        this.label = () => i18nLabel(LABELS[this.level()]);
         this.strings = {};
         this.str = s => this.strings[s] || (this.strings[s] = Memory.allocAnsiString(s));
         this.value = Memory.alloc(4); // the native slider's 0-100 value
@@ -123,7 +124,7 @@ class TextSize {
         this.testOptions = 0;
         for (let i = 0; i < this.count(); i++) {
             const b = this.btn(i);
-            let label = null; try { const p = b.add(0xc8).readPointer(); label = p.isNull() ? null : p.readCString(); } catch (e) { label = null; }
+            let label = null; try { label = labelText(b.add(0xc8).readPointer()); } catch (e) { label = null; }
             if (label !== 'OPTIONS') continue;
             const target = b.add(0xe0).readS32();
             log.info(`test: going to OPTIONS' screen ${target.toString(16)}`);
@@ -158,7 +159,7 @@ class TextSize {
     onSlider(b, event) {
         this.value.writeS32(Math.trunc((this.level() * 100 + 3) / 6));
         b.add(0xe8).writePointer(this.value);
-        if (event === 7) { this.g.drawLabel(this.labels[this.level()], 1, 1, ptr(0xa3fb04)); return 1; }
+        if (event === 7) { this.g.drawLabel(this.label(), 1, 1, ptr(0xa3fb04)); return 1; }
         const result = this.g.sliderDefault(b, event);
         if (event >= 1 && event <= 3) {
             const next = Math.trunc((this.value.readS32() * 6 + 50) / 100);
@@ -167,7 +168,7 @@ class TextSize {
                     this.levelPtr.writeS32(next);
             }
         }
-        b.add(0xc8).writePointer(this.labels[this.level()]);
+        b.add(0xc8).writePointer(this.label());
         return result;
     }
 
@@ -179,7 +180,7 @@ class TextSize {
     }
     sliderAdd() {
         if (this.count() >= 299) return null;
-        const b = this.g.addButton(0, 0, 0, this.labels[this.level()], this.slider);
+        const b = this.g.addButton(0, 0, 0, this.label(), this.slider);
         b.add(8).writeS32(128); this.g.sliderInit(b);
         return b;
     }
@@ -210,7 +211,7 @@ class TextSize {
             const control = this.btn(i), target = control.add(0xe0).readU32();
             if (target === Target.Controls) {
                 local = control;
-                if (control.add(0xc8).readPointer().equals(ptr(STOCK_CONTROLS_LABEL))) control.add(0xc8).writePointer(this.str('Controls'));
+                if (control.add(0xc8).readPointer().equals(ptr(STOCK_CONTROLS_LABEL))) control.add(0xc8).writePointer(i18nLabel('Controls'));
             } else if (target === Target.Last || target === Target.Hidden1 || target === Target.Hidden2) {
                 if (target === Target.Last) last = control;
                 control.add(0xbd).writeU8(1); control.add(0xbe).writeU8(1);
@@ -250,7 +251,7 @@ class TextSize {
         // a full layout still has room on the Fast Text row
         for (let i = 0; i < this.count(); i++) {
             const row = this.btn(i);
-            let label = null; try { const p = row.add(0xc8).readPointer(); label = p.isNull() ? null : p.readCString(); } catch (e) { label = null; }
+            let label = null; try { label = labelText(row.add(0xc8).readPointer()); } catch (e) { label = null; }
             if (label !== 'Fast Text') continue;
             const extra = this.sliderAdd();
             if (!extra) return;
@@ -275,9 +276,9 @@ class TextSize {
             if (handler === Handler.DisplayMode) {
                 const b = this.btn(i), caption = b.add(0xc8).readPointer(), mode = table.getInt32(o + 4, true);
                 if (!caption.isNull()) {
-                    const text = caption.readCString();
-                    if (mode === 1 && (text === 'Fullscreen SOFT' || text === 'Fullscreen Windowed')) b.add(0xc8).writePointer(this.str('Windowed Fullscreen'));
-                    if (mode === 2 && text === 'Fullscreen HARD') b.add(0xc8).writePointer(this.str('Fullscreen'));
+                    const text = labelText(caption);
+                    if (mode === 1 && (text === 'Fullscreen SOFT' || text === 'Fullscreen Windowed')) b.add(0xc8).writePointer(i18nLabel('Windowed Fullscreen'));
+                    if (mode === 2 && text === 'Fullscreen HARD') b.add(0xc8).writePointer(i18nLabel('Fullscreen'));
                 }
             }
             const visible = (handler && !table.getUint8(o + 0xbd) && w > 0 && h > 0 && fabs(table.getFloat32(o + 24, true)) < w) ? 1 : 0;

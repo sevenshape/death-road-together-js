@@ -16,7 +16,8 @@ const vm = require('../vm');
 const win = require('../win32');
 const { guestRule } = require('./lobby-rules');
 const { describe, engineValid } = require('./characters');
-const { charAt, decode } = require('../utf8');
+const { charAt, decode, fit } = require('../utf8');
+const { t: i18nText } = require('./i18n');
 
 const Type = { Award: 9 }; // protocol.js (checked by tests/protocol.test.js)
 const MODE_COUNT = 0x7d1980, MODE_TABLE = 0x7ceda0, MODE_BYTES = 0x138, MODE_LOCKED = 0x130, MODE_SELECTED = 0xa3f6b8;
@@ -120,6 +121,8 @@ class PartyWords {
             }
             return this.core.partySteamNumber(op, arg); // (Steam's overlay, the friend code, joining with one)
         }
+        // the language page (not 64-97: party.df calls those on its own, reading the global stats)
+        if (op === 98) { const i18n = this.core.modules.I18n; return i18n && i18n.chooseLanguage(arg) ? 1 : 0; }
         if (op === 53) return isBot(this.picture(), arg) ? 1 : 0;
         if (op === 54) return this.pickMode(arg);
         if (op === 55) return this.modeCount();
@@ -203,7 +206,7 @@ class PartyWords {
         const name = textOf(this.modeName(i));
         if (!l.lobby.equals(0)) {
             const t = `Game mode: ${name}. Ready up to start.`;
-            this.core.setStatus(t); this.core.log(t); vm.evaluate('dr-online-status topmsg');
+            this.core.setStatus(t, i18nText('Game mode: {0}. Ready up to start.', name)); this.core.log(t); vm.evaluate('dr-online-status topmsg');
         } else {
             this.refs.modeStartAt.writeU64(uint64(this.now() + 300)); // (the core starts it after the panel closes)
             this.core.log(`Starting: ${name}`);
@@ -229,7 +232,7 @@ class PartyWords {
         if (op === 0 && i >= 0 && i < 4) {
             const p = this.picture();
             if (occupied(p, i)) return this.core.persona(this.seatPtr(i).readU64());
-            return this.put(isBot(p, i) ? 'Bot' : 'Empty seat');
+            return this.putText(i18nText(isBot(p, i) ? 'Bot' : 'Empty seat'));
         }
         if (op === 1 && i >= 0 && i < 4) {
             const name = this.seatPtr(i).add(r.characterOffset + NAME);
@@ -249,8 +252,12 @@ class PartyWords {
             const end = c.indexOf(0);
             return this.put(String.fromCharCode(...c.subarray(0, end < 0 ? 40 : end)));
         }
+        if (op === 10 || op === 11) { // the language page's: a language's name, its line
+            const i18n = this.core.modules.I18n, text = !i18n ? '' : op === 10 ? i18n.languageName(i) : i18n.languageStatus();
+            return this.putText(text);
+        }
         if (op === 4) return this.core.partySteamLabel(op, i); // (a friend's name on the friends page: Steam)
-        if (op === 5) { const rules = this.core.modules.LobbyRules; return this.put(rules ? rules.settingText() : ''); }
+        if (op === 5) { const rules = this.core.modules.LobbyRules; return this.putText(rules ? rules.settingText() : ''); }
         if (op === 7) { // a road crew member's name (mission_game.h road_crew_name)
             const panel = this.core.modules.MissionPanel;
             if (!panel || i < 0 || i >= 8) return this.put('');
@@ -269,6 +276,7 @@ class PartyWords {
         return engineValid(describe(src, image, false, chars.env()), chars.env());
     }
     put(text) { this.text.writeAnsiString(String(text).slice(0, 127)); return this.text; }
+    putText(s) { this.text.writeByteArray([...fit(s, 127), 0]); return this.text; } // (UTF-8)
     putBytes(s) { this.text.writeByteArray([...Uint8Array.from(s.slice(0, 127), c => c.charCodeAt(0)), 0]); return this.text; }
 }
 

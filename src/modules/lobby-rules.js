@@ -14,6 +14,7 @@
 
 const log = require('../log');
 const vm = require('../vm');
+const { t } = require('./i18n');
 
 const Type = { LobbyRules: 26 }; // protocol.js (checked by tests/protocol.test.js)
 const MAX_FEATURES = 16, RULES_BYTES = 6 + 2 * MAX_FEATURES;
@@ -57,8 +58,8 @@ function guestRule(remote, inLobby, hosting, field) {
 }
 // vote_setting_text: the line on MULTIPLAYER SETTINGS (a guest sees the host's)
 function settingText(remote, guest, mode, seconds) {
-    if (guest && !remote.seconds) return 'Waiting for host settings.';
-    return `${MODE_NAMES[guest ? remote.mode : mode]} | Timer ${guest ? remote.seconds : seconds} seconds`.slice(0, 39);
+    if (guest && !remote.seconds) return t('Waiting for host settings.');
+    return `${t(MODE_NAMES[guest ? remote.mode : mode])} | ${t('Timer {0} seconds', guest ? remote.seconds : seconds)}`.slice(0, 39);
 }
 
 class LobbyRules {
@@ -76,7 +77,7 @@ class LobbyRules {
         this.remote = emptyRules();
         this.sampleAfter = 0;
         this.featureCount = -1; this.low = []; this.high = [];
-        this.textMem = Memory.alloc(64);
+        this.textMem = Memory.alloc(160); // (UTF-8)
         this.packet = Memory.alloc(64);
         const cb = (name, f, ret, args, fallback) => new NativeCallback((...a) => {
             try { return f(...a); } catch (e) { this.fail(name, e); return fallback; }
@@ -86,7 +87,7 @@ class LobbyRules {
             cb('receive', (body, size) => (this.receive(body, size) ? 1 : 0), 'int', ['pointer', 'int'], 0),
             cb('reset', () => this.resetRules(), 'void', [], undefined),
             cb('setting', (op, arg) => this.setting(op, arg), 'int', ['int', 'int'], 0),
-            cb('setting_text', () => { this.textMem.writeAnsiString(this.settingText()); return this.textMem; }, 'pointer', [], this.textMem),
+            cb('setting_text', () => { this.textMem.writeUtf8String(this.settingText()); return this.textMem; }, 'pointer', [], this.textMem),
             cb('guest_rule', field => { const l = core.lobby(); return guestRule(this.remote, !l.lobby.equals(0), l.hosting, field); }, 'int', ['int'], 0),
         ];
         core.rulesClaim(...this.callbacks); // before drt_start

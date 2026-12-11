@@ -1,6 +1,6 @@
 'use strict';
-// The game's script text in another language (language=zh in online-ui.ini's [Display]; English, the default,
-// changes nothing). Ported from sevenshape/dr2c-mod-loader (https://github.com/sevenshape/dr2c-mod-loader, at
+// The game's script text in another language (Language=zh in online-ui.ini's [Display]; English, the default,
+// leaves the text as it is), which the settings' LANGUAGE page changes as the game runs. Ported from sevenshape/dr2c-mod-loader (https://github.com/sevenshape/dr2c-mod-loader, at
 // e476cad): its index.js i18n words (hookI18n) and its scripts' redirect (the Windows file_data_path hooks), on
 // what utils/build-i18n.js (its build-df.js) makes from this game's scripts:
 //   <Online Mod>\i18n\manifest.json   each translated script's source SHA-256
@@ -16,6 +16,7 @@
 //   i18n.arg!         ( s n -- s )  remember s as {n} (what the script puts into the block's text)
 //   i18n.fmt          ( s -- s' )   the block ends: its translated template with the {n} and colour codes in
 //   i18n.code-strlit! ( s -- s )    a name or script source: as it is
+//   i18n.text         ( s -- s' )  a string of <language>.strings.json, by its English (this mod's own menus)
 //   i18n.source       ( s -- s0 )   the English of the string i18n.strlit! last translated (choice-card: names
 //                                   its word from that: saved decks keep their names in any language)
 // The text is the mod loader's mixed encoding: U+E000-U+E0FF are the game's single bytes (colour codes), other
@@ -32,7 +33,7 @@ const EXPECT = { fileDataPath: '5383ec188b5c2420', fileOpenDataRead: '5381ec1804
 const C = {
     buttonEx: 0x41cb70, plotText: 0x474b80, mainBtnWrap: 0x47b300, musicSlider: 0x487520, stextf: 0x474ee0, snprintf: 0x4c87e0,
     uppercase: 0x476060, thingReport: 0x44f8c0, statName: 0x428980, buddy: 0x459700, lootRow: 0x476840, buttonStep: 0x47ad50,
-    noneStore: 0x4b06b2, statsButtons: 0x4b0e30, weaponInfo: 0x4b4a60, lootReturns: [0x4b2951, 0x4b29d7],
+    noneStore: 0x4b06b2, none: 0x4e17fe, statsButtons: 0x4b0e30, weaponInfo: 0x4b4a60, lootReturns: [0x4b2951, 0x4b29d7],
 };
 const C_EXPECT = {
     buttonEx: '5557565331db83ec', plotText: '83ec1c8b442424c7', mainBtnWrap: '57565383ec408b44', musicSlider: '5383ec188b542424',
@@ -45,6 +46,11 @@ const STATS = ['morale', 'attitude', 'composure', 'charm', 'wits', 'loyalty', 'm
 const FORMAT = /%(?:\d+\$)?[-+ #0']*(?:\d+|\*)?(?:\.(?:\d+|\*))?(?:hh|h|ll|l|j|z|t|L|I64|I32|I)?([diuoxXfFeEgGaAcspn%])/g;
 const COLORS = ['WHITE', 'BLUE', 'GREEN', 'RED', 'PURPLE', 'SKULL', 'FLICKER', 'TOGGLE', 'RAINBOW', 'FLASHY', 'BLINKY', 'BOUNCY', 'BOUNCY_OFF', 'ROLLCLR', 'BRIGHTER', 'GLOW'];
 const LANGUAGES = ['en', 'zh'];
+// the language page: each one's own name, and its lines
+const PAGE = {
+    en: { name: 'English', now: 'Language: English' },
+    zh: { name: '简体中文', now: '语言: 简体中文' },
+};
 
 // bytes -> the mixed text (each byte above 0x7f as U+E0xx), and back (U+E0xx and U+0000-U+00FF as one byte,
 // the rest UTF-8), as the mod loader's readByteString / allocMixedString
@@ -102,6 +108,49 @@ function allocBytes(bytes) {
     return m;
 }
 
+// A label the game shows, in English whatever the language: code that finds a button or a page by its text
+// compares this. A translated string of the game's own is known by its address (two may read the same); a script's
+// (its copy is made as it runs) by its text, only for those the code looks for.
+const SCRIPT_LABELS = ['BACK', 'BACK TO GAME', 'PREVIOUS', 'NEXT', 'Road Choices', 'REFRESH LOBBY ACCESS',
+    'ROAD ROSTER', 'FEATURE SETTINGS', 'MULTIPLAYER SETTINGS', 'LANGUAGE SETTINGS', 'DEATH ROAD CHEATS', 'ROAD CHOICES',
+    'Upgrade warning: ON', 'Upgrade warning: OFF', 'Steam Cloud: ON', 'Steam Cloud: OFF'];
+const englishAt = new Map(), englishOf = new Map();
+function labelText(p) {
+    if (p.isNull()) return null;
+    const known = englishAt.get(p.toString());
+    if (known !== undefined) return known;
+    const s = p.readCString();
+    return englishOf.has(s) ? englishOf.get(s) : s;
+}
+// The texts of <language>.strings.json (null in English), for this mod's own text: t() a string, with {0} {1} filled
+// in; label() a button's label (kept for good; labelText still knows its English). Ask for them as they are shown:
+// the modules made before this one would get English from their constructors.
+let texts = null, current = 'en';
+const madeLabels = new Map();
+function t(s, ...values) {
+    const own = texts && Object.prototype.hasOwnProperty.call(texts, s) && typeof texts[s] === 'string' ? texts[s] : s;
+    return values.length ? own.replace(/[{]([0-9])[}]/g, (m, i) => (i in values ? String(values[i]) : m)) : own;
+}
+function label(s) {
+    const key = `${current} ${s}`;
+    let p = madeLabels.get(key);
+    if (!p) {
+        const to = t(s);
+        p = to === s ? Memory.allocAnsiString(s) : allocBytes(encodeMixed(to));
+        if (to !== s) englishAt.set(p.toString(), s);
+        madeLabels.set(key, p);
+    }
+    return p;
+}
+function scriptLabels(dict) {
+    const out = [];
+    for (const e of Object.values(dict)) {
+        const s = e.strlits, t = e['translated.strlits'];
+        if (t && s && s.length === 1 && t[0] !== s[0] && SCRIPT_LABELS.includes(s[0])) out.push([t[0], s[0]]);
+    }
+    return out;
+}
+
 // The block-by-block state of the words: an id stack and the {n} values, as the mod loader keeps them.
 class Words {
     constructor(dict) {
@@ -140,6 +189,7 @@ class I18n {
     constructor(core) {
         this.core = core;
         this.language = 'en';
+        this.table = new Map(); this.loaded = new Map(); this.stringsOk = this.hooked = false;
         this.redirects = new Map(); // script key -> the path the game reads instead (kept: the game reads it)
         this.redirected = 0; this.inits = 0; this.reported = false;
         try { this.setUp(); } catch (e) { this.redirects.clear(); log.error('i18n: setting up failed; the game stays in English', e); }
@@ -147,24 +197,27 @@ class I18n {
     bind() {}
     begin() {}
 
+    // With an i18n folder the translated scripts and their words go in whatever the language, so that it can change
+    // at any time (use()): in English the words leave the text as it is.
     setUp() {
         const test = win().getEnv('DRTC_TEST_LANGUAGE');
-        this.language = languageOf(test || this.readSetting());
+        const wanted = languageOf(test || this.readSetting());
         if (test) this.seen = new Set();
-        if (this.language === 'en') return;
         const found = this.findDir();
-        if (!found) { log.warn(`i18n: language=${this.language}, but no i18n folder with manifest.json beside the game (npm run build:i18n makes it); English`); this.language = 'en'; return; }
+        if (!found) { if (wanted !== 'en') log.warn(`i18n: language=${wanted}, but no i18n folder with manifest.json beside the game (npm run build:i18n makes it); English`); return; }
         const { dir, rel } = found;
-        const manifest = JSON.parse(File.readAllText(`${dir}\\manifest.json`));
-        const scripts = this.setUpScripts(dir, rel, manifest), strings = this.setUpStrings(dir);
-        if (!scripts && !strings) { log.warn(`i18n: nothing in ${this.language} to show; English`); this.language = 'en'; return; }
-        log.info(`i18n: ${this.language} from ${dir}: ${scripts || 'scripts in English'}; ${strings || "the game's own strings in English"}`);
+        this.dir = dir;
+        if (this.available().length < 2) return;
+        const scripts = this.setUpScripts(rel, JSON.parse(File.readAllText(`${dir}\\manifest.json`)));
+        const wrong = this.check(C_EXPECT, C);
+        if (wrong) log.warn(`i18n: not the expected game code for its strings (${wrong})`);
+        this.stringsOk = !wrong;
+        if (wanted !== 'en') this.use(wanted);
+        log.info(`i18n: ${this.language}, from ${dir}: ${scripts || 'scripts in English'}; ${this.table.size} of the game's own strings`);
     }
 
-    // the script text: the scripts whose source is still the one translated, read from the translation
-    setUpScripts(dir, rel, manifest) {
-        const textPath = `${dir}\\${this.language}.json`;
-        if (!win().exists(textPath)) { log.warn(`i18n: no ${this.language}.json in ${dir} (npm run build:i18n -- --zh <...>)`); return ''; }
+    // the scripts whose source is still the one translated, read from the translation
+    setUpScripts(rel, manifest) {
         const wrong = this.check(EXPECT, A);
         if (wrong) { log.warn(`i18n: not the expected game code for the scripts (${wrong})`); return ''; }
         const changed = [];
@@ -176,24 +229,61 @@ class I18n {
         }
         if (changed.length) log.warn(`i18n: ${changed.length} script(s) changed since npm run build:i18n stay English (run it again): ${changed.slice(0, 8).join(', ')}${changed.length > 8 ? ', ...' : ''}`);
         if (!this.redirects.size) { log.warn('i18n: no script matches its translation'); return ''; }
-        this.words = new Words(JSON.parse(File.readAllText(textPath)));
+        this.words = new Words({});
         this.hookFiles();
         this.hookInit();
         return `${this.redirects.size} of ${Object.keys(manifest.files || {}).length} script(s)`;
     }
 
-    // the game's own (C) strings: <language>.strings.json, the mod loader's lang.json for that language
-    setUpStrings(dir) {
-        const path = `${dir}\\${this.language}.strings.json`;
-        if (!win().exists(path)) { log.warn(`i18n: no ${this.language}.strings.json in ${dir} (npm run build:i18n -- --strings <...>\\lang.json)`); return ''; }
-        const wrong = this.check(C_EXPECT, C);
-        if (wrong) { log.warn(`i18n: not the expected game code for its strings (${wrong})`); return ''; }
-        const table = withDerived(JSON.parse(File.readAllText(path)));
-        this.table = new Map();
-        for (const [k, v] of Object.entries(table)) if (typeof v === 'string' && v !== k) this.table.set(k, allocBytes(encodeMixed(v)));
-        this.texts = table;
-        this.hookStrings();
-        return `${this.table.size} of the game's own strings`;
+    // a language's text, read once: the scripts' (<language>.json) and the game's own strings' (<language>.strings.json,
+    // the mod loader's lang.json for that language)
+    load(language) {
+        const known = this.loaded.get(language);
+        if (known) return known;
+        const out = { dict: {}, table: new Map(), texts: null };
+        if (language !== 'en') {
+            const path = `${this.dir}\\${language}.json`, strings = `${this.dir}\\${language}.strings.json`;
+            out.dict = JSON.parse(File.readAllText(path));
+            for (const [text, english] of scriptLabels(out.dict)) englishOf.set(text, english);
+            if (!win().exists(strings)) log.warn(`i18n: no ${language}.strings.json in ${this.dir} (npm run build:i18n)`);
+            else if (this.stringsOk) {
+                const table = out.texts = withDerived(JSON.parse(File.readAllText(strings)));
+                for (const [k, v] of Object.entries(table)) {
+                    if (typeof v !== 'string' || v === k) continue;
+                    const p = allocBytes(encodeMixed(v));
+                    out.table.set(k, p); englishAt.set(p.toString(), k);
+                }
+                for (const s of SCRIPT_LABELS) if (typeof table[s] === 'string' && table[s] !== s) englishOf.set(table[s], s);
+            }
+        }
+        this.loaded.set(language, out);
+        return out;
+    }
+    // the game in this language from now on
+    use(language) {
+        const { dict, table, texts: own } = this.load(language);
+        this.language = current = language;
+        this.table = table; this.texts = texts = own;
+        if (this.words) { this.words.dict = dict; this.words.last = null; }
+        if (!this.stringsOk) return;
+        if (table.size && !this.hooked) { this.hooked = true; this.hookStrings(); } // (English alone never needs them)
+        // the equipment swap's "NONE" (its own key: NONE is translated differently elsewhere)
+        const none = table.get('equipment slot none');
+        if (this.hooked) Memory.patchCode(ptr(C.noneStore + 6), 4, code => code.writeU32(none ? none.toUInt32() : C.none));
+    }
+    // the buttons on the screen now (the next screens make theirs in the new language)
+    relabel() {
+        if (!this.stringsOk) return;
+        const n = ptr(0x6ca2e0).readS32();
+        for (let i = 0; i < n && i < 300; i++) {
+            const field = ptr(0x6ca300).add(0x150 * i + 0xc8);
+            try {
+                const p = field.readPointer(), was = englishAt.get(p.toString()), k = was !== undefined ? was : this.key(p);
+                if (k === null) continue;
+                const to = this.table.get(k) || (was !== undefined ? label(was) : null);
+                if (to) field.writePointer(to);
+            } catch (e) { /* not a string */ }
+        }
     }
 
     // [Display] Language in online-ui.ini (the save folder)
@@ -204,6 +294,26 @@ class I18n {
         const s = x => Memory.allocUtf16String(x);
         get(s('Display'), s('Language'), s(''), out, 64, s(`${this.core.saveDir}\\online-ui.ini`));
         return out.readUtf16String();
+    }
+    // the language page (party.df's dr-language-settings): the languages there is text for, English first; a choice
+    // counts at once, and is saved
+    available() {
+        return LANGUAGES.filter(l => l === 'en' || (this.dir && win().exists(`${this.dir}\\${l}.json`)));
+    }
+    languageName(i) { const l = this.available()[i]; return l ? PAGE[l].name : ''; }
+    languageStatus() { return PAGE[this.language].now; }
+    chooseLanguage(i) {
+        const l = this.available()[i];
+        if (!l) return false;
+        if (l !== this.language) {
+            try { this.use(l); this.relabel(); } catch (e) { log.error(`i18n: switching to ${l} failed`, e); return false; }
+        }
+        const k = Process.getModuleByName('kernel32.dll');
+        const put = new NativeFunction(k.getExportByName('WritePrivateProfileStringW'), 'int', ['pointer', 'pointer', 'pointer', 'pointer'], 'stdcall');
+        const s = x => Memory.allocUtf16String(x);
+        const ok = put(s('Display'), s('Language'), s(l), s(`${this.core.saveDir}\\online-ui.ini`)) !== 0;
+        if (ok) log.info(`i18n: language set to ${l}`); else log.warn('i18n: could not save the language to online-ui.ini');
+        return ok;
     }
     // Online Mod\i18n (the game copy is Online Mod\GameCache), or i18n in the game folder; with the path the
     // game reads it by (relative to its folder: its data paths are "./" + the file)
@@ -231,7 +341,7 @@ class I18n {
         return decodeMixed(new Uint8Array(p.readByteArray(n)));
     }
     // its translation (kept: the game may keep the pointer), or null
-    tr(p) { const k = this.key(p), t = k === null ? null : this.table.get(k) || null; if (t && this.seen) this.saw(k); return t; }
+    tr(p) { if (!this.table.size) return null; const k = this.key(p), t = k === null ? null : this.table.get(k) || null; if (t && this.seen) this.saw(k); return t; }
     // with DRTC_TEST_LANGUAGE: each string translated, once
     saw(k) { if (this.seen.has(k)) return; this.seen.add(k); log.info(`i18n: translated ${JSON.stringify(k)}`); }
     // made-up text for one call (the last 256 kept)
@@ -255,7 +365,7 @@ class I18n {
         const arg = (name, i) => ({ onEnter(a) { const t = self.tr(a[i]); if (t) { a[i] = t; hit(name); } } });
         // a button's label (+200) put back translated
         const label = (name, b, only) => {
-            if (b.isNull()) return;
+            if (b.isNull() || !self.table.size) return;
             const f = b.add(200), k = self.key(f.readPointer());
             if (k === null || (only && !only.includes(k))) return;
             const t = self.table.get(k);
@@ -291,9 +401,10 @@ class I18n {
         // the starting buddy toggle (its layout pass, event 5)
         on('buddy', C.buddy, { onEnter(a) { this.b = a[0]; this.layout = a[1].toInt32() === 5; }, onLeave() { if (this.layout) label('buddy', this.b, ['No buddy', 'With buddy']); } });
         // the team loot panel's rows: "nothing" in the finished text
-        const nothing = this.texts.nothing;
-        if (typeof nothing === 'string') on('loot row', C.lootRow, {
+        on('loot row', C.lootRow, {
             onEnter(a) {
+                const nothing = self.texts && self.texts.nothing;
+                if (typeof nothing !== 'string') return;
                 if (!C.lootReturns.some(x => this.returnAddress.equals(ptr(x)))) return;
                 const k = self.key(a[0]);
                 if (k && /\bnothing\b/.test(k)) { a[0] = self.once(k.replace(/\bnothing\b/g, nothing)); hit('loot row'); }
@@ -301,15 +412,13 @@ class I18n {
         });
         // a custom character slot's "empty", after the game wrote it
         on('empty slot', C.buttonStep, { onEnter(a) { label('empty slot', a[0], ['empty']); } });
-        // the equipment swap's "NONE" (its own key: NONE is translated differently elsewhere)
-        const none = this.table.get('equipment slot none');
-        if (none) Memory.patchCode(ptr(C.noneStore + 6), 4, code => code.writeU32(none.toUInt32()));
     }
     // a printf-like function: its format (argument `fi`) translated, and its %s arguments that are keys
     formatHook(name, fi, hit) {
         const self = this;
         return {
             onEnter(a) {
+                if (!self.table.size) return;
                 const k = self.key(a[fi]), t = k !== null && self.table.get(k);
                 if (!t) return;
                 a[fi] = t; hit(name); if (self.seen) self.saw(k);
@@ -374,6 +483,7 @@ class I18n {
             'i18n.arg!': p => { const n = v.pop(p), s = top(p); w.arg(n, s ? decodeMixed(s) : ''); },
             'i18n.fmt': p => replace(p, w.fmt()),
             'i18n.code-strlit!': () => {},
+            'i18n.text': p => { const s = top(p), k = s && decodeMixed(s), to = k === null ? k : t(k); if (k !== null && to !== k) replace(p, encodeMixed(to)); },
             'i18n.source': p => { const s = top(p), src = s && w.source(s); if (src !== null && src !== undefined) replace(p, encodeMixed(src)); },
         };
         this.callbacks = Object.entries(words).map(([name, fn]) => ({
@@ -408,4 +518,4 @@ class I18n {
     }
 }
 
-module.exports = { I18n, Words, decodeMixed, encodeMixed, format, scriptKey, languageOf, colorArgs, withDerived, FORMAT };
+module.exports = { I18n, Words, decodeMixed, encodeMixed, format, scriptKey, languageOf, colorArgs, withDerived, labelText, scriptLabels, t, label, FORMAT };

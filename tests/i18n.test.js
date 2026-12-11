@@ -81,6 +81,16 @@ check(same(r.out['x.1']['translated.strlits'], ['甲', '乙']) && r.out['x.1'].t
 check(same(r.out['x.2']['translated.strlits'], ['c']), 'found by tokens; a code string stays as it is');
 check(!r.out['x.3']['translated.strlits'], 'changed tokens: not reused');
 
+// the menus: what has no translation yet, by its English, from the strings files
+const menu = { 'm.1': { strlits: ['A', 'x'] }, 'm.2': { strlits: ['A'], 'translated.strlits': ['乙'] }, 'm.3': { strlits: ['A'], 'code-strlits': [0] }, 'n.1': { strlits: ['A'] } };
+check(B.fillMenus(menu, ['m.1', 'm.2', 'm.3'], { A: '甲' }) === 1 && same(menu['m.1']['translated.strlits'], ['甲', 'x']) &&
+    menu['m.2']['translated.strlits'][0] === '乙' && !menu['m.3']['translated.strlits'] && !menu['n.1']['translated.strlits'], 'menu blocks filled');
+check(B.wrapLiterals('"A" topmsg "A" 0 i18n.strlit! "B" "A" find // "A"', new Set(['A'])) === '"A" i18n.text topmsg "A" 0 i18n.strlit! "B" "A" find // "A"', 'menu literals wrapped');
+
+// the labels the code looks for, by their translation
+check(same(I.scriptLabels({ a: { strlits: ['BACK'], 'translated.strlits': ['乙'] }, b: { strlits: ['Back'], 'translated.strlits': ['乙'] },
+    c: { strlits: ['NEXT'], 'translated.strlits': ['NEXT'] }, d: { strlits: ['NEXT'] } }), [['乙', 'BACK']]), 'script labels');
+
 // a translated event reaches the guests (vote-flow.js): whole UTF-8 characters, colour codes dropped as before
 const V = require('../src/modules/vote-flow');
 const z = s => new Uint8Array([...Buffer.from(s, 'utf8'), 0]);

@@ -16,6 +16,7 @@
 const log = require('../log');
 const vm = require('../vm');
 const win = require('../win32');
+const { label: i18nLabel } = require('./i18n');
 const { O, engineValid, CHAR_BYTES } = require('./characters');
 
 const Type = { Collect: 10, StatGain: 27, ReturnLobby: 29 }; // protocol.js (checked by tests/protocol.test.js)
@@ -54,7 +55,6 @@ class Progression {
         this.record = new NativeFunction(ptr(0x428ae0), 'pointer', ['int'], 'mscdecl');
         this.keys = { meta: Memory.allocAnsiString(METADATA), version: Memory.allocAnsiString('drtc-online-protocol'), pack: Memory.allocAnsiString('drtc-online-pack'),
             section: Memory.allocAnsiString('Progress'), warn: Memory.allocAnsiString('WarnBeforeUpgradeMerge') };
-        this.labels = { on: Memory.allocAnsiString('Upgrade warning: ON'), off: Memory.allocAnsiString('Upgrade warning: OFF') };
         this.out = Memory.alloc(CHAR_BYTES);
         this.sampled = new Uint8Array(SHOP); this.offer = new Uint8Array(SHOP);
         this.target = 0n; this.deadline = 0; this.stage = Stage.Idle; this.rememberOff = false;
@@ -108,7 +108,7 @@ class Progression {
     config() { const rules = this.core.modules.LobbyRules; rules.settings(); return Memory.allocAnsiString(rules.config); }
     warnings() { return this.getInt(this.keys.section, this.keys.warn, 1, this.config()) !== 0; }
     warning(on) { return this.putString(this.keys.section, this.keys.warn, Memory.allocAnsiString(on ? '1' : '0'), this.config()) !== 0; }
-    warningLabel() { return this.warnings() ? this.labels.on : this.labels.off; }
+    warningLabel() { return i18nLabel(this.warnings() ? 'Upgrade warning: ON' : 'Upgrade warning: OFF'); }
     localShop() { this.sampled = new Uint8Array(SHOP); vm.evaluate('dr-read-shop'); return this.sampled; }
 
     // --- before joining -----------------------------------------------------------------------------------

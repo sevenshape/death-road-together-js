@@ -7,19 +7,19 @@
 // i18n.* words, so its translation (assets/dr2c/i18n/zh.json) can be reused. What differs here:
 //   - the source is the online game's scripts (<game>\Online Mod\GameCache\deathforth: the feature pack's and
 //     the online edits in), so blocks those edits changed get new ids and stay English until translated;
-//   - the output (game text and a third-party translation) stays outside this repo: <game>\Online Mod\i18n,
+//   - the output stays outside this repo (its Chinese, i18n/, is the mod loader's): <game>\Online Mod\i18n,
 //     with manifest.json (each source script's SHA-256: the game uses a translated script only while its source
 //     is unchanged);
 //   - perk and trait names (their identities, which saves and the online protocol carry) stay English: no --lang;
 //   - choice-card: names its word from the English text (i18n.source), so saved decks keep their names in any
 //     language (the mod loader's stable choice-card names don't match an English player's).
 //
-//   node utils/build-i18n.js [-t <game folder>] [--zh <baseline zh.json>] [--strings <lang.json>] [--source <deathforth>] [--output <dir>]
-//   (npm run build:i18n -- --zh <...>\dr2c-mod-loader\assets\dr2c\i18n\zh.json --strings <...>\dr2c-mod-loader\assets\lang.json)
+//   node utils/build-i18n.js [-t <game folder>] [--zh <zh.json>] [--strings <folder>] [--source <deathforth>] [--output <dir>]
+//   (npm run build:i18n)
 //
-// Writes <output>\deathforth\... (only the scripts with text found), en.json (the source strings), zh.json (with
-// --zh: the baseline's translation where an entry's tokens and string layout still match, else the source
-// strings), <language>.strings.json (with --strings: lang.json's strings for the game's own text, its C code's,
+// Writes <output>\deathforth\... (only the scripts with text found), en.json (the source strings), zh.json (the
+// translation of --zh, this repo's i18n/zh.json by default, where an entry's tokens and string layout still match, else the source
+// strings), <language>.strings.json (those of --strings, i18n/ by default: the strings for the game's own text, its C code's,
 // one file per language but English), data.json (each block: where it came from and what it became) and
 // manifest.json.
 const fs = require('fs');
@@ -34,8 +34,8 @@ program
     .option('-t, --target <folder>', 'the game folder (default: Death Road to Canada in Steam)')
     .option('--source <directory>', 'the scripts to instrument (default: <game>\\Online Mod\\GameCache\\deathforth)')
     .option('--output <directory>', 'where to write (default: <game>\\Online Mod\\i18n)')
-    .option('--zh <file>', 'a zh.json to take translations from (e.g. dr2c-mod-loader\'s assets/dr2c/i18n/zh.json)')
-    .option('--strings <file>', 'a lang.json with the game\'s own (C) strings (dr2c-mod-loader\'s assets/lang.json)')
+    .option('--zh <file>', 'the Chinese translation (default: this repo\'s i18n/zh.json)', path.join(__dirname, '..', 'i18n', 'zh.json'))
+    .option('--strings <folder>', 'a folder with the game\'s own (C) strings, <language>.strings.json (default: this repo\'s i18n)', path.join(__dirname, '..', 'i18n'))
     .parse(process.argv);
 const args = program.opts();
 
@@ -234,6 +234,28 @@ const CODE_RULES = [
 const CHOICE_CARD = ": choice-card: (') swap dup >r char - 32 r> $replace _choicer last shove ;";
 const CHOICE_CARD_STABLE = ": choice-card: (') swap dup i18n.source >r char - 32 r> $replace _choicer last shove ;";
 
+// This mod's own menus (and the start-game page): what --zh has no translation for comes from the strings files,
+// by the English. A block's strings through its i18n.strlit! words (reuse, below), and the other literals the
+// strings files have through i18n.text.
+const isMenu = rel => /^mods\//.test(rel) || rel === 'game-select.df';
+function wrapLiterals(content, keys) {
+    let out = '', i = 0;
+    while (i < content.length) {
+        const ch = content[i];
+        if ((ch === '/' && content[i + 1] === '/') || ch === '\\') { // a comment
+            const end = content.indexOf('\n', i), stop = end < 0 ? content.length : end;
+            out += content.slice(i, stop); i = stop; continue;
+        }
+        if (ch !== '"') { out += ch; i++; continue; }
+        const m = /^"(?:[^"\\]|\\.)*"/.exec(content.slice(i));
+        if (!m) return out + content.slice(i);
+        out += m[0]; i += m[0].length;
+        const next = /^\s+(\S+)(?:\s+(\S+))?/.exec(content.slice(i)) || [];
+        if (keys.has(m[0].slice(1, -1)) && next[2] !== 'i18n.strlit!' && !/^(?:i18n\.|find$|evaluate$|\$=$|\$swrite$|filesave\{$)/.test(next[1] || '')) out += ' i18n.text';
+    }
+    return out;
+}
+
 function build(sourceDir, outputDir, zhPath, stringsPath) {
     if (!fs.existsSync(sourceDir)) throw new Error(`No scripts at ${sourceDir} (run npm run dev once: it makes the GameCache)`);
     // the output is ours alone: an existing folder must be one this made
@@ -247,6 +269,9 @@ function build(sourceDir, outputDir, zhPath, stringsPath) {
         .map(f => path.join(f.parentPath, f.name));
     console.log(`Found ${dfFiles.length} .df file(s) in ${sourceDir}`);
 
+    const english = stringsPath && path.join(stringsPath, 'en.strings.json');
+    const keys = new Set(english && fs.existsSync(english) ? Object.keys(JSON.parse(fs.readFileSync(english, 'utf8'))) : []);
+    const menuIds = new Set();
     const map = { error: [] };
     const manifest = { tool: 'utils/build-i18n.js (from dr2c-mod-loader utils/build-df.js at e476cad)', source: sourceDir, files: {} };
     const write = (file, content) => {
@@ -261,12 +286,13 @@ function build(sourceDir, outputDir, zhPath, stringsPath) {
         if (SKIP_FILES.has(path.basename(file))) continue;
         const content = fs.readFileSync(file, 'utf-8');
         if (content.includes('\0')) { console.warn(`Skipping binary .df file: ${file}`); continue; }
-        const mapTemp = {};
+        const mapTemp = {}, menu = isMenu(path.relative(sourceDir, file).split(path.sep).join('/'));
         for (const mat of finders(content)) {
             for (const item of mat.result) {
                 try {
                     const t = toTemplate(item, mat.type, mat.argInsert);
                     if (t.strCount === 0) continue;
+                    if (menu) menuIds.add(t.id);
                     mat.insert(t.id, t.i18nTokens);
                     const byType = mapTemp[mat.type] ??= {};
                     if (byType[t.id]) byType[t.id].orig = [...new Set([...byType[t.id].orig, item])];
@@ -283,6 +309,10 @@ function build(sourceDir, outputDir, zhPath, stringsPath) {
         for (const value of Object.values(mapTemp)) {
             const rep = replaceInContent(current, value);
             if (rep.modified) { current = rep.content; changes += rep.changes; }
+        }
+        if (menu) {
+            const wrapped = wrapLiterals(current, keys);
+            if (wrapped !== current) { current = wrapped; changes++; }
         }
         if (changes > 0) {
             for (const [from, to] of CODE_RULES) current = current.replace(from, to);
@@ -314,6 +344,8 @@ function build(sourceDir, outputDir, zhPath, stringsPath) {
     manifest.languages = ['en'];
     if (zhPath) {
         const zh = reuse(JSON.parse(fs.readFileSync(zhPath, 'utf8')), en);
+        const zhStrings = stringsPath && path.join(stringsPath, 'zh.strings.json');
+        if (zhStrings && fs.existsSync(zhStrings)) console.log(`${fillMenus(zh.out, menuIds, JSON.parse(fs.readFileSync(zhStrings, 'utf8')))} menu entries from ${path.basename(zhStrings)}.`);
         fs.writeFileSync(path.join(outputDir, 'zh.json'), JSON.stringify(zh.out, null, 4));
         manifest.languages.push('zh');
         manifest.zh = { from: path.resolve(zhPath), sha256: sha256(fs.readFileSync(zhPath)), translated: zh.reused, entries: total };
@@ -325,11 +357,16 @@ function build(sourceDir, outputDir, zhPath, stringsPath) {
     // the game's own strings: <language>.strings.json for each language but English (the keys)
     for (const f of fs.readdirSync(outputDir)) if (f.endsWith('.strings.json')) fs.rmSync(path.join(outputDir, f));
     if (stringsPath) {
-        const lang = JSON.parse(fs.readFileSync(stringsPath, 'utf8')).string_literal || {};
-        const languages = Object.keys(lang).filter(l => l !== 'en' && lang[l] && typeof lang[l] === 'object');
-        for (const l of languages) fs.writeFileSync(path.join(outputDir, `${l}.strings.json`), JSON.stringify(lang[l], null, 4));
-        manifest.strings = { from: path.resolve(stringsPath), sha256: sha256(fs.readFileSync(stringsPath)), languages };
-        console.log(`The game's own strings: ${languages.map(l => `${l} (${Object.keys(lang[l]).length})`).join(', ') || 'none'}`);
+        const found = [], hashes = {};
+        for (const f of fs.readdirSync(stringsPath).filter(f => f.endsWith('.strings.json') && f !== 'en.strings.json')) {
+            const l = f.slice(0, -'.strings.json'.length), data = fs.readFileSync(path.join(stringsPath, f));
+            const strings = JSON.parse(data);
+            fs.writeFileSync(path.join(outputDir, f), JSON.stringify(strings, null, 4));
+            found.push(`${l} (${Object.keys(strings).length})`);
+            hashes[l] = sha256(data);
+        }
+        manifest.strings = { from: path.resolve(stringsPath), sha256: hashes, languages: Object.keys(hashes) };
+        console.log(`The game's own strings: ${found.join(', ') || 'none'}`);
     }
     fs.writeFileSync(path.join(outputDir, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
 }
@@ -361,6 +398,22 @@ function reuse(baseline, entries) {
     return { out, reused };
 }
 
+// the menus' blocks with no translation yet: each of their strings that `strings` has (no template: the script's
+// own order stays)
+function fillMenus(out, ids, strings) {
+    let filled = 0;
+    for (const id of ids) {
+        const e = out[id];
+        if (!e || e['translated.strlits']) continue;
+        const code = e['code-strlits'] ?? [];
+        const to = e.strlits.map((s, i) => (!code.includes(i) && typeof strings[s] === 'string' ? strings[s] : s));
+        if (to.every((s, i) => s === e.strlits[i])) continue;
+        e['translated.strlits'] = to;
+        filled++;
+    }
+    return filled;
+}
+
 async function main() {
     let game = null;
     if (!args.source || !args.output) game = await require('./run').gameDir(args.target);
@@ -369,4 +422,4 @@ async function main() {
 }
 
 if (require.main === module) main().catch(e => { console.error(e && e.message || e); process.exit(1); });
-module.exports = { md5hash64, tokenize, stripLineComments, toTemplate, reuse, CHOICE_CARD, CHOICE_CARD_STABLE };
+module.exports = { md5hash64, tokenize, stripLineComments, toTemplate, reuse, fillMenus, wrapLiterals, CHOICE_CARD, CHOICE_CARD_STABLE };

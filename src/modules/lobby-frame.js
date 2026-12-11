@@ -16,6 +16,7 @@ const { occupied, isBot, editable } = require('./party-words');
 const { applyCharacter, engineValid, IMAGE_BYTES } = require('./characters');
 const draw = require('../draw');
 const utf8 = require('../utf8');
+const { t: i18nText, label: i18nLabel } = require('./i18n');
 
 const Type = { Activity: 8 }; // protocol.js (checked by tests/protocol.test.js)
 const Road = { Unavailable: 0, Driving: 1, Paused: 2 }; // the core's RoadState (native.js)
@@ -31,7 +32,7 @@ const upper = s => s.replace(/[a-z]/g, c => c.toUpperCase()); // (uppercase_titl
 function seatLabels(i, nickBytes, name) {
     const nick = Array.from(portable(nickBytes)).slice(0, 15).join('');
     const label = (s, n) => [...utf8.fit(s, n - 1), 0];
-    return { name: label(upper(`${i ? 'BUDDY' : 'LEADER'} ${i + 1}  ${nick}`), 48), character: label(upper(Array.from(name || '?').slice(0, 17).join('')), 32) };
+    return { name: label(upper(`${i18nText(i ? 'BUDDY' : 'LEADER')} ${i + 1}  ${nick}`), 48), character: label(upper(Array.from(name || '?').slice(0, 17).join('')), 32) };
 }
 
 class LobbyFrame {
@@ -48,8 +49,6 @@ class LobbyFrame {
         const ticks = new NativeFunction(k32.getExportByName('GetTickCount64'), 'uint64', [], 'stdcall');
         this.now = () => ticks().toNumber();
         this.sampleAt = 0; this.refreshAt = 0; this.libraryLoaded = false;
-        this.text = {}; // the buttons' label strings (the game keeps the pointers)
-        for (const t of ['RESUME ROAD', 'PAUSE ROAD', 'INVITE FRIENDS', 'ROAD ROSTER', 'GUEST', 'OPEN LOBBY: ON', 'OPEN LOBBY: OFF']) this.text[t] = Memory.allocAnsiString(t);
         this.turtle = Memory.alloc(TURTLE_BYTES); this.saved = Memory.alloc(IMAGE_BYTES);
         const cb = (name, f, ret, args, fallback) => new NativeCallback((...a) => {
             try { return f(...a); } catch (e) { this.fail(name, e); return fallback; }
@@ -265,7 +264,7 @@ class LobbyFrame {
             for (let k = 0; k < 127; k++) { const c = s.add(k).readU8(); if (!c) break; out.push(c); } // (a Steam name: up to 128 bytes)
             return out;
         }
-        return Array.from(isBot(p, i) ? 'BOT' : 'EMPTY', ch => ch.charCodeAt(0));
+        return utf8.encode(i18nText(isBot(p, i) ? 'BOT' : 'EMPTY'));
     }
     refreshLabels() {
         const t = this.titleRefs, p = this.words.picture();
@@ -282,12 +281,12 @@ class LobbyFrame {
         if (invite) {
             if (guestOnRoad && !l.hosting) {
                 const road = run.roadState.readU8();
-                invite.add(0xc8).writePointer(this.text[road === Road.Paused ? 'RESUME ROAD' : 'PAUSE ROAD']);
+                invite.add(0xc8).writePointer(i18nLabel(road === Road.Paused ? 'RESUME ROAD' : 'PAUSE ROAD'));
                 invite.add(0xbe).writeU8(road === Road.Unavailable ? 1 : 0);
-            } else { invite.add(0xc8).writePointer(this.text['INVITE FRIENDS']); invite.add(0xbe).writeU8(0); }
+            } else { invite.add(0xc8).writePointer(i18nLabel('INVITE FRIENDS')); invite.add(0xbe).writeU8(0); }
         }
         const toggle = lay.titleControl(t.toggle);
-        if (toggle) toggle.add(0xc8).writePointer(this.text[guestOnRoad ? 'ROAD ROSTER' : !l.lobby.equals(0) && !l.hosting ? 'GUEST' : l.openLobby ? 'OPEN LOBBY: ON' : 'OPEN LOBBY: OFF']);
+        if (toggle) toggle.add(0xc8).writePointer(i18nLabel(guestOnRoad ? 'ROAD ROSTER' : !l.lobby.equals(0) && !l.hosting ? 'GUEST' : l.openLobby ? 'OPEN LOBBY: ON' : 'OPEN LOBBY: OFF'));
     }
 }
 

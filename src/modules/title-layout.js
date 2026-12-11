@@ -15,6 +15,7 @@
 
 const log = require('../log');
 const win = require('../win32');
+const { labelText, label: labelOf, t: i18nText } = require('./i18n');
 
 const f = Math.fround;
 const fabs = Math.abs;
@@ -23,6 +24,12 @@ const columnCenter = (index, count) => f(f(0.5) + f(f(index - f(f(count - 1) * f
 const BUTTONS = ptr(0x6ca300), COUNT = ptr(0x6ca2e0), BUTTON_BYTES = 0x150, MAX_BUTTONS = 300;
 const NATIVE_BUTTON = 0x47b960; // the stock handler of a plain action button (it calls +0xe8)
 const START_GAME = 0x471fe0, START_TOWN = 0x472010;
+// the alternate title menu's CUSTOM CHARACTERS (.drmod: `cyoa{ do-char-maker }`, whose BACK goes to the game's
+// "- SELECT -" page), and the game's own word to-new-char-maker
+const DRMOD_CHARACTERS = 0xab30f0, CHARACTER_MAKER = 0x4756e0;
+// the maker's BACK: the last screen (0x4749f0), then the main event MAIN_EVENT_DO_SELECT (0x478190): the "- SELECT -"
+// page, or the tutorial while it isn't done
+const MAKER_BACK = 0x42b360, MAKER_BACK_BYTES = [0x83, 0xec, 0x1c, 0xe8, 0x88, 0x96, 0x04, 0x00], DO_SELECT = 4;
 const GAME_MENU = ['START GAME', 'CONTINUE', 'CUSTOM CHARACTERS', 'UNLOCKS', 'EXTRA', 'OPTIONS', 'EXIT', 'QUIT', 'CREDITS'];
 
 class TitleLayout {
@@ -36,12 +43,27 @@ class TitleLayout {
         const k32 = Process.getModuleByName('kernel32.dll');
         const ticks = new NativeFunction(k32.getExportByName('GetTickCount64'), 'uint64', [], 'stdcall');
         this.now = () => ticks().toNumber();
-        this.labels = {};
-        this.label = s => this.labels[s] || (this.labels[s] = Memory.allocAnsiString(s)); // kept for good
+        this.label = labelOf; // (in the game's language; kept for good)
         this.extraInMenu = false;
         this.kickSeat = -1; this.kickId = 0;
         this.kick = new NativeCallback(() => {
             try { this.pressKick(); } catch (e) { this.fail('kick', e); }
+        }, 'void', [], 'mscdecl');
+        const openMaker = fn(CHARACTER_MAKER, 'void', []);
+        this.customCharacters = new NativeCallback(() => {
+            try {
+                const words = this.core.modules.PartyWords;
+                if (!words.atTitle()) return;
+                words.cleanTitleHistory(); // (so BACK comes to the title)
+                openMaker();
+            } catch (e) { this.fail('custom characters', e); }
+        }, 'void', [], 'mscdecl');
+        const lastScreen = fn(0x4749f0, 'void', []), postEvent = fn(0x478190, 'int', ['int']);
+        this.makerBack = new NativeCallback(() => {
+            try {
+                lastScreen();
+                if (!this.core.modules.PartyWords.atTitle()) postEvent(DO_SELECT);
+            } catch (e) { this.fail('character maker BACK', e); }
         }, 'void', [], 'mscdecl');
         this.layoutCallback = new NativeCallback(() => {
             try {
@@ -87,6 +109,12 @@ class TitleLayout {
         this.testKickAt = testKick > 0 ? this.now() + testKick : 0; this.testKickStage = 0;
         this.refs = this.core.titleRefs();
         this.core.titleClaim(this.layoutCallback);
+        if (!this.makerBackIn) {
+            this.makerBackIn = true;
+            const at = ptr(MAKER_BACK), now = new Uint8Array(at.readByteArray(MAKER_BACK_BYTES.length));
+            if (MAKER_BACK_BYTES.every((v, i) => v === now[i])) Interceptor.replace(at, this.makerBack);
+            else log.warn('title: unexpected code at the character maker BACK; left as it is');
+        }
     }
 
     // --- the game's buttons (party_game.h btn / position / title_control / free_area) ---
@@ -129,7 +157,7 @@ class TitleLayout {
         b.add(0xe8).writePointer(action); b.add(8).writeS32(128);
         return b;
     }
-    labelOf(b) { try { const p = b.add(0xc8).readPointer(); return p.isNull() ? null : p.readCString(); } catch (e) { return null; } }
+    labelOf(b) { try { return labelText(b.add(0xc8).readPointer()); } catch (e) { return null; } } // (English in any language)
 
     // EXTRA in the feature pack's left column, when its three original rows and the destination are intact
     placeExtraInMenu(button) {
@@ -162,6 +190,10 @@ class TitleLayout {
             if (action.readPointer().equals(ptr(START_GAME))) action.writePointer(r.enterRun);
             if (action.readPointer().equals(r.enterRun)) b.add(0xc8).writePointer(this.label('GAME MODE'));
             if (action.readPointer().equals(ptr(START_TOWN))) action.writePointer(r.enterTown);
+            if (action.readPointer().equals(ptr(DRMOD_CHARACTERS))) action.writePointer(this.customCharacters);
+            // the title's own labels in the game's language (.drmod sets some past the hooks' button function)
+            const text = this.labelOf(b);
+            if (GAME_MENU.includes(text) && i18nText(text) !== text) b.add(0xc8).writePointer(this.label(text));
         }
         if (!this.titleControl(r.leaveLobby)) {
             if (n > 287) return;

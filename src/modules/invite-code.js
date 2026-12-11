@@ -187,9 +187,8 @@ class InviteCode {
         } else {
             ok = clipboardSet(code);
         }
-        this.core.setStatus(ok
-            ? `${refresh ? 'New' : 'Friend'} code copied: ${code}  Friends paste it with JOIN WITH FRIEND CODE.`
-            : `Code: ${code} (couldn't copy it)`);
+        const text = ok ? `${refresh ? 'New' : 'Friend'} code copied: {0}  Friends paste it with JOIN WITH FRIEND CODE.` : "Code: {0} (couldn't copy it)";
+        this.core.setStatus(text.replace('{0}', code), require('./i18n').t(text, code));
         return ok;
     }
 

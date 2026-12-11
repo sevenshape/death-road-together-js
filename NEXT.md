@@ -1,5 +1,50 @@
 # Where we left off
 
+**2026-12-11: the language changes at once (owner's request, as dr2c-mod-loader's); not run yet.** `i18n.js`: the
+translated scripts and their words go in in any language, `use()` swaps the text, `relabel()` redoes the buttons on
+screen. What a script made as it loaded (game mode, perk and place names) keeps its language until the next VM rebuild (a
+run's start) and a status line until the next one. To look at: going both ways on the LANGUAGE page, the title after it.
+
+**2026-12-11: BACK in the title's CUSTOM CHARACTERS goes to the title; not run yet.** The button (.drmod) opened the
+game's "- SELECT -" page under the character maker; `title-layout.js` now opens the maker itself. The maker's BACK
+(0x42b360) also posts MAIN_EVENT_DO_SELECT (START GAME's event: "- SELECT -", or the tutorial while it isn't done):
+replaced, it posts it only when the screen it goes back to isn't the title. The characters are saved elsewhere (0x42ca40).
+
+**2026-12-11: the title screen, the settings, the lobby and cheat pages and the lobby messages in Chinese; not run yet.**
+Their text is in `i18n/en.strings.json` and `zh.strings.json` (837 entries each); how it gets there: "Translation" in
+`docs/js-host.md`. `npm run dev` runs `build:i18n` now: forgotten, the game kept the old text (only UNLOCKS in Chinese on
+the title). To look at: the alternate title menu's buttons (START GAME, OPTIONS,
+EXIT: .drmod sets them, `title-layout.js` translates them every frame), long Chinese labels.
+
+**2026-12-11: a LANGUAGE tab right of MULTIPLAYER in the settings (owner's request, after dr2c-mod-loader's page); not run
+yet.** `party.df`'s `dr-language-settings` (party action 98, labels 10 and 11), `i18n.js` (`available`, `chooseLanguage`),
+`run-ui.js` (`TABS`: three equal tabs). To look at: the
+tabs' widths, going between MULTIPLAYER and LANGUAGE, Chinese names drawn in English. party.df changed: new fingerprint.
+
+**2026-12-11: fixed, not run yet: no MULTIPLAYER tab on the settings page in Chinese.** The tabs go over the heading
+found by its text, `SETTINGS`, which is translated by then. Such lookups now use `labelText` (`i18n.js`): the tabs, the
+input page's heading, the title's UNLOCKS, Fast Text, and a guest's BACK on the locked pages (it was greyed out).
+The tab's own label is in `i18n/*.strings.json` (run `npm run build:i18n` again for it).
+
+**2026-12-11: the Chinese text is in Git (owner's request): `i18n/zh.json` (dr2c-mod-loader's,
+unchanged), `en.strings.json` and `zh.strings.json` (its lang.json, split by language).**
+`npm run build:i18n` uses them by default (no `--zh`, `--strings`). English is the default: prepare.js puts `[Display]`,
+`Language=en` in the Profile's online-ui.ini unless it has a Language. Not run yet.
+
+**2026-12-11: no PowerShell launcher (owner's idea: GameCache's SDL2.dll is frida-gadget-sdl's, the Frida Gadget with
+SDL2 in it, so prog.exe runs main.js by itself).** Removed: every `.ps1` and `.cmd` in `Online Mod`. New: `Online Mod/prepare.js`
+(makes GameCache, in Node), `src/standalone.js` (saves, fingerprint, app id, at process start), a wait at prog.exe's
+entry point until the script is in (`gate()` in prepare.js). See "Build and run" in `docs/js-host.md`, also for what
+went with the launcher (Steam Cloud, the Steam check, the smoke / title tests). Everyone's fingerprint changes: all
+players need this version; the protocol is the same. The Gadget is in Git now (owner's request): SDL2.dll (Frida
+17.15.0 Gadget + SDL 2.32.8, sha256 c6e92cb1...), SDL2_mixer.dll 2.8.2 (64d33b4d...), SDL2.config, their licences, in
+`Online Mod/overlay`; so no `--gadget` option (run.js, pack.py). Not tested since that move.
+Tested (scratch copies): GameCache as the old scripts made it, 748 files, only prog.exe (the wait) and the receipt
+differ; prog.exe started directly 5 times: the saves in Profile each time, nothing in %APPDATA%; without main.js it
+ends by itself after 32 s; `npm test`. The two-copy bench started both copies with the Gadget, but Steam wasn't
+running then, so the lobby and the join are NOT tested; nor are real Steam, `npm run dev`'s injected start with the Gadget
+also in place, `--vanilla`, a main mod install, packaging.
+
 **2026-12-09: no dr_rare_unlocks.dll, always (owner: the feature pack's features off, the DLL and the
 logic that turns it on removed, no switch to bring it back).** Removed: `overlay/r5-bridge.dll` (and its
 manifest and `.gitignore` lines), the DLL's entry in `overlay/stock-runtime.json`, the r28-r39 fullscreen

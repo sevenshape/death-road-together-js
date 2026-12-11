@@ -7,19 +7,22 @@
 //  - ReturnLobby from a guest (the run is over, or QUIT TO MAIN MENU);
 //  - the run's end: victory / defeat shown everywhere; on the host's game-over RESTART RUN above QUIT TO
 //    MAIN MENU (DRTC_TEST_RESTART=1 presses it after 3 s);
-//  - SETTINGS / MULTIPLAYER tabs over the Options and multiplayer settings pages, and CONTROLS for the
+//  - SETTINGS / MULTIPLAYER / LANGUAGE tabs over the Options, multiplayer and language pages, and CONTROLS for the
 //    controls page's heading.
 // Still native: the spectator HUD (it hooks the game's screens' draw functions) and the text size.
 
 const log = require('../log');
 const vm = require('../vm');
 const win = require('../win32');
+const { labelText, label } = require('./i18n');
 
 const f = Math.fround;
 const Road = { Unavailable: 0, Driving: 1, Paused: 2 };
 const Type = { Activity: 8, ReturnLobby: 29, RoadPause: 30 }; // protocol.js (checked by tests/protocol.test.js)
 const Screen = { Driving1: 0x4d1364, Driving2: 0x4d1374, Popup: 0x4d14ec, GameOver: 0x4d13f0, Options: 0x4d14bc, Controls: 0x4d153c,
     Title1: 0x4d147c, Title2: 0x4d145c };
+// the tabs: each one's label, its page (the script page's title) and the word that opens it (SETTINGS: the game's Options)
+const TABS = [['SETTINGS'], ['MULTIPLAYER', 'MULTIPLAYER SETTINGS', 'dr-multiplayer-settings'], ['LANGUAGE', 'LANGUAGE SETTINGS', 'dr-language-settings']];
 const PAUSE_POPUP = 0x4b4420;
 const TAB_DEFAULT = 0x479050;
 
@@ -47,7 +50,7 @@ class RunUi {
         const ticks = new NativeFunction(k32.getExportByName('GetTickCount64'), 'uint64', [], 'stdcall');
         this.now = () => ticks().toNumber();
         this.strings = {};
-        this.str = s => this.strings[s] || (this.strings[s] = Memory.allocAnsiString(s));
+        this.str = label; // (a label in the game's language, kept)
         this.testRestart = !!win.getEnv('DRTC_TEST_RESTART'); this.restartSeen = 0;
         const cb = (name, f2, ret, args, fallback) => new NativeCallback((...a) => {
             try { return f2(...a); } catch (e) { this.fail(name, e); return fallback; }
@@ -143,7 +146,7 @@ class RunUi {
     // --- the game's buttons ---
     count() { return ptr(0x6ca2e0).readS32(); }
     btn(i) { return ptr(0x6ca300).add(0x150 * i); }
-    labelOf(b) { try { const p = b.add(0xc8).readPointer(); return p.isNull() ? null : p.readCString(); } catch (e) { return null; } }
+    labelOf(b) { try { return labelText(b.add(0xc8).readPointer()); } catch (e) { return null; } } // (English in any language)
     findLabel(text) { for (let i = 0; i < this.count(); i++) { const b = this.btn(i); if (this.labelOf(b) === text) return b; } return null; }
     position(b, x, y, w, h) {
         const sw = this.width(), sh = this.height();
@@ -159,19 +162,25 @@ class RunUi {
         return null;
     }
 
-    // --- SETTINGS / MULTIPLAYER tabs (run_ui.h options_tabs) ---
+    // --- SETTINGS / MULTIPLAYER / LANGUAGE tabs (run_ui.h options_tabs, and one more) ---
     onTab(button, event) {
         const result = this.tabDefault(button, event);
         if (event === 3) {
-            const multiplayer = button.add(4).readS32() !== 0;
-            if (multiplayer && this.screen() === Screen.Options) vm.evaluate('dr-multiplayer-settings');
-            else if (!multiplayer && this.core.voteSettingsPage() === 'MULTIPLAYER SETTINGS') this.refs.dismiss();
+            const i = button.add(4).readS32(), at = this.tabPage();
+            if (i === 0 && at > 0) this.refs.dismiss();
+            else if (TABS[i] && i !== at && at >= 0 && i > 0) vm.evaluate(TABS[i][2]);
             return 1;
         }
         return result;
     }
-    layoutTabs(title) {
-        if (this.controlFor(this.tabEvent) || this.count() > 297) return;
+    // the tab whose page is open, -1 when none is
+    tabPage() {
+        if (this.screen() === Screen.Options) return 0;
+        const page = this.core.voteSettingsPage();
+        return TABS.findIndex(t => t[1] && t[1] === page);
+    }
+    layoutTabs(title, open) {
+        if (this.controlFor(this.tabEvent) || this.count() > 300 - TABS.length) return;
         const heading = this.findLabel(title);
         if (!heading) return;
         const sw = this.width(), sh = this.height();
@@ -189,13 +198,14 @@ class RunUi {
         }
         // keep the full-width backdrop; each tab uses the heading's renderer, flags and palette
         heading.add(0xc8).writePointer(this.str(''));
-        for (let i = 0; i < 2; i++) {
-            const b = this.addButton(0, 0, i, this.str(i ? 'MULTIPLAYER' : 'SETTINGS'), this.tabEvent);
+        const edge = i => f(left + f(f(f(1 - left) * i) / TABS.length));
+        for (let i = 0; i < TABS.length; i++) {
+            const b = this.addButton(0, 0, i, this.str(TABS[i][0]), this.tabEvent);
             b.add(4).writeS32(i); b.add(8).writeS32(heading.add(8).readS32());
             b.add(0x30).writeByteArray(heading.add(0x30).readByteArray(0x40));
-            if (i === (this.screen() !== Screen.Options ? 1 : 0))
+            if (i === open)
                 for (let c = 0; c < 3; c++) b.add(0x40 + 4 * c).writeFloat(f(b.add(0x40 + 4 * c).readFloat() * f(1.18)));
-            const start = i ? f(0.5) : left, end = i ? 1 : f(0.5);
+            const start = edge(i), end = edge(i + 1);
             this.position(b, f(f(start + end) * f(0.5)), y, f(f(end - start) - f(0.003)), h);
         }
         for (let c = 0; c < 3; c++) heading.add(0x40 + 4 * c).writeFloat(f(heading.add(0x40 + 4 * c).readFloat() * f(0.55)));
@@ -203,10 +213,9 @@ class RunUi {
 
     // --- every frame (the rest of update_online_ui) ---
     frame() {
-        const screen = this.screen();
-        if (screen === Screen.Options) this.layoutTabs('SETTINGS');
+        const screen = this.screen(), open = this.tabPage();
+        if (open >= 0) this.layoutTabs(TABS[open][1] || TABS[open][0], open);
         else if (screen === Screen.Controls) { const h = this.findLabel('PLAYER 1 INPUT'); if (h) h.add(0xc8).writePointer(this.str('CONTROLS')); }
-        else if (this.core.voteSettingsPage() === 'MULTIPLAYER SETTINGS') this.layoutTabs('MULTIPLAYER SETTINGS');
         const fl = this.flags(), st = this.st;
         if (!fl.inLobby || !fl.partyActive) return;
         if (fl.hosting) {

@@ -35,9 +35,9 @@ development setup (see *For developers*). Everyone in a lobby needs the same ver
 
 **Names in any language.** Steam names and text in Chinese, Japanese, Cyrillic or accented Latin show on screen (from a 12 px pixel font); emoji show as `?`.
 
-**Chinese (optional).** The game's text in Chinese, from a translation you make on your own PC (it isn't
-shipped): see "Translation" in `docs/js-host.md`, then set `Language=zh` under `[Display]` in
-`online-ui.ini` in the save folder. English stays the default.
+**Chinese.** The game's text in Chinese, made on your own PC from `i18n/`
+(`npm run build:i18n`): see "Translation" in `docs/js-host.md`, then pick it on the settings'
+LANGUAGE page (it changes at once). English is the default.
 
 ## For developers
 
@@ -47,14 +47,15 @@ The layout follows [dr2c-mod-loader](https://github.com/sevenshape/dr2c-mod-load
 - `index.js` and `src/`: the mod itself, in JavaScript (Frida): Steam (`steam.js`), the wire format
   (`protocol.js`), the online core (`native.js`), the lobby, the guest's view, votes, sound, lighting
   (`src/modules/`).
-  In the game it runs inside the Frida Gadget, shipped as `dr_online.dll` (`Online Mod/Start Game.ps1`
-  loads it); see `docs/js-host.md`. No DLL of our own is built, and the game copy has no feature pack DLL.
-- `Online Mod/`: the in-game installer, launcher and game scripts (`Steam Probe.ps1`: the launcher's Steam
-  check and the Steam Cloud transfer). No installer for now (being redone).
+  In the game it runs inside the Frida Gadget, which is the game copy's `SDL2.dll`
+  ([frida-gadget-sdl](https://github.com/sevenshape/frida-gadget-sdl)); see `docs/js-host.md`. No DLL of our own is built,
+  and the game copy has no feature pack DLL.
+- `Online Mod/`: `prepare.js` (makes `GameCache`, the online copy of the game) and the game scripts. No installer for now
+  (being redone).
 - `tests/`: unit and protocol tests (`npm test`), and a bench that runs 2-4 copies on one PC as different
   fake Steam users (`tests/fake_steam`, `tests/two_copies.ps1`, `npm run bench -- <options>`).
-- `utils/`: `run.js` (the dev runner: `npm run dev` puts this repo's `Online Mod` into the game folder, found in Steam or `-- -t <folder>`, and starts it online; `-- --standalone --gadget <dll>` instead writes `Play Online (dev).cmd` into the game folder, which starts it the same way without Node), `pack.py` (`npm run build:package --
-  <version> --gadget <dll>` makes `Online-Mod.zip`), `test.js` (`npm test`), `build-i18n.js` (`npm run build:i18n`: a translation, made locally).
+- `utils/`: `run.js` (the dev runner: `npm run dev` puts this repo's `Online Mod` into the game folder, found in Steam or `-- -t <folder>`, and starts it online; `Online Mod\GameCache\prog.exe` then also starts on its own, without Node), `pack.py` (`npm run build:package --
+  <version>` makes `Online-Mod.zip`), `test.js` (`npm test`), `build-i18n.js` (`npm run build:i18n`: the Chinese text, from `i18n/`).
 
 ```
 npm install          # also installs frida-tools with pipx (frida-compile)
@@ -63,8 +64,7 @@ npm test
 ```
 - `docs/re/`: notes on the game's internals. `NEXT.md`: where work stands.
 
-Building needs Node, Python and frida-tools, plus the 32-bit Windows Frida Gadget (`frida-gadget-<version>-windows-x86.dll`
-from Frida's releases) for packaging. Only the test-only fake Steam (`tests/fake_steam`) still needs Zig
+Building needs Node, Python and frida-tools. Only the test-only fake Steam (`tests/fake_steam`) still needs Zig
 0.14.1 and the Steamworks SDK headers
 ([rlabrecque/SteamworksSDK@df2baab](https://github.com/rlabrecque/SteamworksSDK/tree/df2baabf574a738ef1ea90a7e89339107fc0a279/public/steam)).
 
@@ -72,4 +72,4 @@ from Frida's releases) for packaging. Only the test-only fake Steam (`tests/fake
 
 ## License
 
-The code is under the [PolyForm Noncommercial License 1.0.0](LICENSE). Its artwork, audio and other non-code material are all rights reserved. The game and its files belong to their owners. The exception is `Online Mod/overlay/unicode-font.png`: it is derived from [Fusion Pixel Font](https://github.com/TakWolf/fusion-pixel-font) by TakWolf (via [dr2c-mod-loader](https://github.com/sevenshape/dr2c-mod-loader)) and stays under the SIL Open Font License 1.1 (`Online Mod/overlay/unicode-font.LICENSE.txt`).
+The code is under the [PolyForm Noncommercial License 1.0.0](LICENSE). Its artwork, audio and other non-code material are all rights reserved. The game and its files belong to their owners. The Chinese text in `i18n/` is from [dr2c-mod-loader](https://github.com/sevenshape/dr2c-mod-loader), by 7d, sevenshape and PrintedAttic94. The exceptions: `Online Mod/overlay/SDL2.dll` (Frida and SDL) and `SDL2_mixer.dll` stay under their own licenses (`Online Mod/overlay/SDL2.LICENSE.txt`), and `Online Mod/overlay/unicode-font.png` is derived from [Fusion Pixel Font](https://github.com/TakWolf/fusion-pixel-font) by TakWolf (via [dr2c-mod-loader](https://github.com/sevenshape/dr2c-mod-loader)) and stays under the SIL Open Font License 1.1 (`Online Mod/overlay/unicode-font.LICENSE.txt`).

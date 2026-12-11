@@ -398,20 +398,27 @@ npm install
 npm run build        # index.js + src/ -> dist/main.js (frida-compile)
 npm test             # every tests/*.test.js
 npm run dev          # build, then online play (utils/run.js): this repo's Online Mod into the game folder
-                     # (found in Steam, or -- -t <folder>), then its launcher with -Frida -NoCloud
-                     # (-- --prepare-only: no game; -- --inject-only -t <prog.exe>: only the JS host injected)
-npm run dev -- --standalone --gadget <frida-gadget-...-windows-x86.dll>
-                     # the same Online Mod, with the JS host for the Gadget in its overlay (dist/main.js as
-                     # drt-online.js, the Gadget as dr_online.dll, dr_online.config), and
-                     # "Play Online (dev).cmd" beside prog.exe: the game as npm run dev starts it, without
-                     # Node or this repo (not started; run it again after a build to update)
+                     # (found in Steam, or -- -t <folder>), GameCache made there (Online Mod/prepare.js), its
+                     # prog.exe started under Frida (-- --prepare-only: not started; -- --vanilla: from the
+                     # original game's files; -- --inject-only -t <prog.exe>: only the JS host injected)
 ```
 
-Or run a copy that already has Online Mod (`-NoCloud`: no Steam Cloud transfer):
+`Online Mod\GameCache\prog.exe` then starts online on its own too (a double click: no Node); run `npm run dev` again
+after a build to update it. There is no launcher (the PowerShell one went 2026-12-11). How `GameCache\prog.exe` gets the mod on its own:
 
-```powershell
-& "<test copy>\Online Mod\Launch Online.ps1" -Windowed -Frida "<repo>"
-```
+- its `SDL2.dll` (in Git with `SDL2_mixer.dll` 2.8.2 and `SDL2.config`, in `Online Mod/overlay`) is [frida-gadget-sdl](https://github.com/sevenshape/frida-gadget-sdl)'s: the Frida Gadget with SDL2 in
+  it, so the game loads it by itself; `SDL2.config` makes it run `main.js` (= `dist/main.js`) with V8;
+- `src/standalone.js` (first thing in `index.js`) sets what the launcher set: the saves in `Online Mod\Profile`, the
+  fingerprint from GameCache's `online-cache-receipt.json`, the config folder, Steam's app id. If that fails, a
+  message says why and the game doesn't start;
+- the Gadget runs the script on its own thread and Windows can't make it wait, so `prepare.js` (`gate()`) puts a wait
+  at `prog.exe`'s entry point (spare bytes at the end of `.drmod`): until the script is in, at most 20-30 s, then the
+  process ends. Without it the game could read `%APPDATA%` first and use the player's real saves. A missing or
+  broken `main.js` / `SDL2.config` therefore means: the game closes by itself after about half a minute.
+
+Gone with the launcher: the Steam Cloud transfer of the online saves, its Steam check (`-Probe`, `-HostTest`), its
+smoke / title tests (the scripts are still in `Online Mod/tests`: set `DRTC_RARE_QA_FILE`), and the check of every
+GameCache file at each start (`prepare.js` checks them when it runs).
 
 GameCache never has the feature pack's `dr_rare_unlocks.dll` (since 2026-12-09; no switch brings it back):
 the stock runtime recipe (`overlay/stock-runtime.json`) no longer makes it, the old `r5-bridge.dll` is gone
@@ -420,27 +427,18 @@ pack's features are off and the run's menu has no wrench button. The alternate t
 writes the flags the DLL writes with no feature files (0x40000001) and `main-menu.js` puts its four handlers
 in `.drmod`'s dispatch table itself.
 
-`-Frida` makes the launcher start the game through `utils/run.js`, which injects `dist/main.js` before
-the game's first instruction. Logs: `online-js.log` next to `online.log`
-(`<test copy>\Online Mod\Profile\.madgarden\DR2C`), and the runner's console.
+Logs: `online-js.log` next to `online.log` (`Online Mod\Profile\.madgarden\DR2C`), and `npm run dev`'s console.
 
-Production (no Python): package with the Gadget, the 32-bit Windows build from Frida's releases (not in Git):
+A package:
 
 ```powershell
 npm run build
-npm run build:package -- <version> --gadget <path>\frida-gadget-<version>-windows-x86.dll
+npm run build:package -- <version>
 ```
 
-No DLL of ours is built (step 38). The overlay has the Gadget itself as `dr_online.dll` (the name the
-feature pack's bridge loads), `dr_online.config` (the Gadget's config: run `drt-online.js` with V8) and
-`drt-online.js`; Setup puts them in the game folder. Since step 39 `Online Mod/Start Game.ps1` starts the
-game suspended, loads `dr_online.dll` into it and resumes it once the script is ready, so the JS is in
-before the game's first instruction and the core starts at the VM's first boot (Steam is taken up once
-the game has initialized it). The feature pack's own `LoadLibrary` of `dr_online.dll` then finds it
-loaded; its `GetProcAddress("dr_online_*")` lookups come after the core started and get nothing
-(answering late lookups made it reopen the host's road panel in a loop). Since 2026-12-09 GameCache has
-no feature pack DLL, so Start Game.ps1 is the only loader of the Gadget. Bench: `tests/two_copies.ps1 ... -Gadget <gadget.dll>` (the
-default mode; `-Frida <repo>` uses the dev runner).
+No DLL of ours is built (step 38). The overlay has the Gadget as `SDL2.dll`, `SDL2.config` and `main.js`. On the player's
+PC `node prepare.js` in Online Mod makes GameCache (it needs Node; no installer yet), then `GameCache\prog.exe` is the
+game. Bench: `tests/two_copies.ps1` (the default mode; `-Frida <repo>` uses the dev runner).
 
 ## UTF-8 text
 
@@ -467,12 +465,14 @@ byte by byte, so its labels are cut early (no stray bytes are drawn), and the ma
 The game in another language (Chinese for now), ported from
 [dr2c-mod-loader](https://github.com/sevenshape/dr2c-mod-loader) at e476cad: its `build-df.js` (as
 `utils/build-i18n.js`), its i18n words and its `lang.json` string hooks (as `src/modules/i18n.js`). The
-translations aren't in this repo: each developer or player makes them from the game's own scripts and a
-translation they have (the mod loader's `assets/dr2c/i18n/zh.json` and `assets/lang.json`, by 7d, sevenshape
-and PrintedAttic94):
+Chinese is in this repo: `i18n/zh.json` (the script text) and `i18n/zh.strings.json` (the game's own strings;
+`en.strings.json` is their English), from the mod loader's `assets/dr2c/i18n/zh.json` (unchanged) and
+`assets/lang.json` (split by language, with MULTIPLAYER, LANGUAGE and CONTROLS added), copied 2026-12-11; by 7d, sevenshape and
+PrintedAttic94. Each developer or player makes the translated scripts from them and the game's own (`--zh`,
+`--strings`: another file, another folder):
 
 ```
-npm run build:i18n -- --zh <dr2c-mod-loader>\assets\dr2c\i18n\zh.json --strings <dr2c-mod-loader>\assets\lang.json
+npm run build:i18n
 ```
 
 That reads `<game>\Online Mod\GameCache\deathforth` (the scripts the game runs; `-t <game>`, `--source`)
@@ -482,16 +482,25 @@ over while the block is the same), `zh.strings.json` (the game's own strings) an
 script's source SHA-256). It skips boot-end, cyoa (except its `choice-card`: a card's word is named from the
 English text, so saved decks keep their names), locals and base, as the mod loader does.
 
-In the game: `Language=zh` under `[Display]` in `online-ui.ini` (the save folder); English, the default,
-changes nothing. Scripts: a script is read from `i18n\deathforth` only while its GameCache copy is the one
+In the game: the settings' LANGUAGE tab (`party.df`'s `dr-language-settings`; the tabs are `run-ui.js`'s `TABS`) lists
+English and each language the `i18n` folder has; a choice counts at once (`i18n.js`'s `use`: with an `i18n` folder the
+translated scripts go in whatever the language) and is saved as `Language=en|zh` under
+`[Display]` in `online-ui.ini` (the save folder). English is the default (`prepare.js` puts `Language=en` there when there
+is none) and leaves the text as it is, and so does a game with no `i18n` folder. `npm run dev` makes the
+translation again each time (`utils/run.js` `buildText`). Scripts: a script is read from `i18n\deathforth` only while its GameCache copy is the one
 the manifest was made from (else English, with a warning); the words go in at each `forth_init`. The game's
 own strings (buttons, the stats, the weapon info, the death screen...): the mod loader's hooks, at this exe's
 addresses, each checked by its first bytes. Perks and traits keep their English names (their identity in
-saves). Online, an event's text goes to the guests as UTF-8 (`vote-flow.js`, protocol 23): a guest sees the
+saves). Code that finds a button or page by its text must read it with `labelText` (`i18n.js`), English in any
+language. Online, an event's text goes to the guests as UTF-8 (`vote-flow.js`, protocol 23): a guest sees the
 host's language. Test switch `DRTC_TEST_LANGUAGE=zh|en` (over the setting; logs each translated string once).
-Limits: the feature pack's title menu, this mod's own labels and the mod loader's own Chinese additions
-(`nothing`, `NONE`, `LOOT in the car`) aren't translated; 1321 of the 10100 script blocks have no
-translation (feature-pack and online text); no Chinese text input.
+This mod's own text (the title screen, the settings and lobby pages, the cheat menus, the lobby messages) comes from
+`<language>.strings.json` too, by its English: add a text to both files in `i18n/`. In JS, `i18n.js`'s `label('TEXT')`
+makes a button's label and `t('TEXT {0}', value)` a string (ask as it is shown, not in a constructor); `setStatus`
+does it by itself. In scripts, `build-i18n.js` does the menus (`mods/*.df`, `game-select.df`): a block `zh.json` has no
+translation for gets its strings (`fillMenus`), the other literals the word `i18n.text` (`wrapLiterals`).
+Limits: the mod loader's own Chinese additions (`nothing`, `NONE`, `LOOT in the car`) aren't translated; some 1000
+script blocks have no translation (feature-pack events and talk); no Chinese text input.
 
 ## Files
 
@@ -511,6 +520,6 @@ translation (feature-pack and online text); no Chinese text input.
 - `package.json`: the npm scripts (build, test, dev, bench, build:package). `utils/run.js`: dev runner (it copies `Online Mod`'s files in Git and the new ones Git doesn't ignore).
   `utils/pack.py`: the package. `utils/test.js`: runs the tests. `jsconfig.json` / `tsconfig.json`: editor
   types (`@types/frida-gum`). `cliff.toml`: git-cliff, for `CHANGELOG.md`.
-- Production: `src/host.js` (answers the bridge's lookups), `utils/pack.py --gadget`,
-  `Online Mod/Sync Online.ps1` (copies the three files). `src/steam.js`: Steam (was `online.cpp`);
+- Production: `src/host.js` (answers the bridge's lookups), `utils/pack.py`,
+  `Online Mod/prepare.js` (copies the host's files). `src/steam.js`: Steam (was `online.cpp`);
   `src/protocol.js`: the wire format (was `protocol.h`, tested by `tests/protocol.test.js`).

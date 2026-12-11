@@ -47,21 +47,17 @@ game_b/
 !/tests/fake_steam/*.py
 !/tests/fake_steam/build.sh
 !/NEXT.md
+!/i18n/
+!/i18n/zh.json
+!/i18n/en.strings.json
+!/i18n/zh.strings.json
 !/docs/
 !/docs/**/
 !/docs/**/*.txt
 !/docs/**/*.md
 !/docs/**/*.png
 !/Online Mod/
-!/Online Mod/Cloud Profile.ps1
-!/Online Mod/Content Catalog.ps1
-!/Online Mod/Feature Settings.ps1
-!/Online Mod/Launch Online Vanilla.cmd
-!/Online Mod/Launch Online.ps1
-!/Online Mod/Play Online Prototype.cmd
-!/Online Mod/Steam Probe.ps1
-!/Online Mod/Start Game.ps1
-!/Online Mod/Sync Online.ps1
+!/Online Mod/prepare.js
 !/Online Mod/overlay-manifest.json
 !/Online Mod/overlay/
 !/Online Mod/overlay/stock-runtime.json
@@ -69,6 +65,10 @@ game_b/
 !/Online Mod/overlay/script-edits.json
 !/Online Mod/overlay/party.df
 !/Online Mod/overlay/online.df
+!/Online Mod/overlay/SDL2.dll
+!/Online Mod/overlay/SDL2_mixer.dll
+!/Online Mod/overlay/SDL2.config
+!/Online Mod/overlay/SDL2.LICENSE.txt
 !/Online Mod/overlay/unicode-font.png
 !/Online Mod/overlay/unicode-font.LICENSE.txt
 !/Online Mod/config/

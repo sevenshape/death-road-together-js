@@ -13,7 +13,7 @@
 //    wiring at once, before any script can call them (rare-collection.js reads the collection,
 //    recruit.js, rare-words.js, cheat-words.js), qa-words.js's words and, on the first boot, the QA file;
 //    the DLL's "Collection ready" log line.
-// Start Game.ps1 puts the JS in before the game's first instruction: with no DLL nothing else loads it.
+// GameCache's SDL2.dll (the Frida Gadget) loads the JS, and prog.exe waits for it: with no DLL nothing else loads it.
 
 const log = require('../log');
 const win = () => require('../win32');
