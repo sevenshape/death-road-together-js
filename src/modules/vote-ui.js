@@ -14,6 +14,7 @@
 const log = require('../log');
 const vm = require('../vm');
 const win = require('../win32');
+const { labelText } = require('./i18n');
 const { INKS, EXTENTS } = require('./vote-art');
 const { drawSprite } = require('../draw');
 
@@ -74,7 +75,7 @@ class VoteUi {
     localVoter(mask) { const seat = this.core.localSlot(); return seat >= 0 && seat < 4 && (mask & (1 << seat)) !== 0; }
     count() { return ptr(0x6ca2e0).readS32(); }
     btn(i) { return ptr(0x6ca300).add(0x150 * i); }
-    labelOf(b) { try { const p = b.add(0xc8).readPointer(); return p.isNull() ? null : p.readCString(); } catch (e) { return null; } }
+    labelOf(b) { try { return labelText(b.add(0xc8).readPointer()); } catch (e) { return null; } } // (English in any language)
     ballotId() { return this.h.ballot.readU32(); }
     ballotMembers() { return this.h.ballot.add(17).readU8(); }
     promptId() { return this.gs.prompt.readU32(); }

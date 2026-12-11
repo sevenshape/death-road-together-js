@@ -1,6 +1,6 @@
 'use strict';
 // The developer's QA title test, ported from src/online/title_check.h and party_game.h's QA words. Only
-// with DRTC_RARE_QA_FILE (Launch Online.ps1 -TitleTest / -SmokeTest): the script words dr-qa-title (arm the
+// with DRTC_RARE_QA_FILE (Online Mod/tests/*.df): the script words dr-qa-title (arm the
 // title test), dr-qa-seats (three fake guests), dr-qa-foreign (a guest's rare made into a game character)
 // and dr-qa-content (the cosmetics checks). Armed, the title test checks the lobby's cards, labels and hit
 // testing, then walks the game: the Character Maker with the picked survivor, town and back (Escape, the

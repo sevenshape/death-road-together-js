@@ -130,6 +130,14 @@ defer dr-feature-screen
  dr-feature-pages if choice( "FEATURE SETTINGS" )choice: dr-feature-open then
  choice( "BACK" )choice: dr-close back-esc ;
 last to dr-multiplayer-settings
+defer dr-language-settings
+: dr-language-pick cyoa-chosen-num 98 dr-party-action drop dr-language-settings ;
+: dr-language-screen
+ dr-panel "LANGUAGE SETTINGS" cyoa-title!
+ 0 11 dr-party-label text!
+ 4 for 4 i - dup 10 dr-party-label dup $len if cyoa-add-choice cyoa-choice-text! cyoa-choice-num! ' dr-language-pick cyoa-choice-handler! else 2drop then next
+ choice( "BACK" )choice: dr-close back-esc ;
+last to dr-language-settings
 
 // Feature revisions before seasonal starts omit dr-start-season.
 : dr-online-read-rules

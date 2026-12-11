@@ -9,6 +9,7 @@
 // ReadyLogic is the module without the game (testable in Node); ReadyUp wires it to the core and draws.
 
 const log = require('../log');
+const { label: i18nLabel } = require('./i18n');
 
 const Type = { ReadyUp: 34, ReadyState: 35 }; // protocol.js (checked by tests/protocol.test.js)
 const COUNTDOWN_MS = 5000;
@@ -92,7 +93,6 @@ class ReadyUp {
             log: text => core.log(text),
             now: () => Date.now(),
         });
-        this.labels = { 'READY!': Memory.allocAnsiString('READY!'), 'READY UP': Memory.allocAnsiString('READY UP') };
         this.draw = this.makeDraw();
         const L = this.logic;
         const cb = (name, f, ret, args, fallback) => new NativeCallback((...a) => {
@@ -100,7 +100,7 @@ class ReadyUp {
         }, ret, args, 'mscdecl');
         this.callbacks = [
             cb('toggle', () => L.toggle(), 'void', []),
-            cb('label', () => this.labels[L.label()], 'pointer', [], this.labels['READY UP']),
+            cb('label', () => i18nLabel(L.label()), 'pointer', [], Memory.allocAnsiString('READY UP')),
             cb('receive', (peer, type, b0, b1) => (L.receive(peer, type, b0, b1) ? 1 : 0), 'int', ['int', 'int', 'int', 'int'], 0),
             cb('tick', () => L.tick(), 'void', []),
             cb('reset', () => L.reset(), 'void', []),

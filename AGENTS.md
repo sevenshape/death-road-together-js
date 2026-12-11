@@ -60,9 +60,9 @@ work stands: read the top of it, and add to it when you learn something.
 Node, Python and frida-tools (`npm install` installs it with pipx); no DLL of ours is built (step 38). The
 layout follows dr2c-mod-loader: `index.js` (entry) and `src/`, tools in `utils/`. `npm run build` makes
 `dist/main.js` (the JS host, with frida-compile); `npm test` runs the unit and protocol tests (CI runs both).
-In the game the JS runs inside the Frida Gadget (`frida-gadget-<version>-windows-x86.dll` from Frida's
-releases, never in Git), installed as `dr_online.dll` with `dr_online.config` and `drt-online.js`:
-`npm run build:package -- <x.y.z> --gadget <the Gadget>`. Only the bench's fake Steam (`tests/fake_steam/build.sh`)
+In the game the JS runs inside the Frida Gadget ([frida-gadget-sdl](https://github.com/sevenshape/frida-gadget-sdl)'s
+32-bit `SDL2.dll`, in Git in `Online Mod/overlay`), the game copy's `SDL2.dll`, with `SDL2.config` and `main.js`:
+`npm run build:package -- <x.y.z>`. Only the bench's fake Steam (`tests/fake_steam/build.sh`)
 needs Zig 0.14.1 and the Steamworks SDK headers
 ([rlabrecque/SteamworksSDK@df2baab](https://github.com/rlabrecque/SteamworksSDK/tree/df2baabf574a738ef1ea90a7e89339107fc0a279/public/steam)).
 
@@ -74,7 +74,7 @@ needs Zig 0.14.1 and the Steamworks SDK headers
 -ShotEvery 3` (screenshots), `-Env "2:DRTC_TEST_GUEST_WALK=1500"` (variables per copy), and
 `-HostEval "14000:0 saveslot! cyoa{ start-the-actual-game-here }"` (starts a run). The game windows go on
 a secondary monitor if there is one. Logs: `online_test/profile_N/.madgarden/DR2C/online.log`.
-The bench copies the Gadget (`-Gadget <dll>` or `DRT_GADGET`) and `dist/main.js`; `-Frida <repo>`
+The bench copies the Gadget (`Online Mod/overlay/SDL2.dll`, or `-Gadget <dll>`) and `dist/main.js`; `-Frida <repo>`
 (`npm run bench -- <options>`; options with spaces such as `-HostEval` need the script itself: npm
 mangles them) injects the script with the dev runner instead. After changing `Online Mod/overlay/*.df`, run `npm run build:package -- <version>`
 and copy `target/online/stage/Online Mod/overlay` and `overlay-manifest.json` into the test copy.
@@ -83,7 +83,7 @@ Before release, also do a real two-PC test over Steam.
 ## Releasing
 
 1. On an up-to-date `main` that both have tested: `npm run build`, then
-   `npm run build:package -- <x.y.z> --gadget <frida-gadget-...-windows-x86.dll>` with a **new** version
+   `npm run build:package -- <x.y.z>` with a **new** version
    number (never reuse one; the title screen shows it).
 2. Put the zip's `Online Mod` folder into a test game copy and play it there (no installer for now: being redone).
 3. `gh release create v<x.y.z> target/online/Online-Mod.zip`

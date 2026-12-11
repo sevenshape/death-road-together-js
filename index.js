@@ -1,8 +1,8 @@
 'use strict';
 // Death Road Together, Frida host. Runs inside the game process, either
 //  - injected by the dev runner (utils/run.js, `npm run dev`) at process start, or
-//  - in production, inside the Frida Gadget installed as dr_online.dll (dr_online.config runs drt-online.js),
-//    which Online Mod\Start Game.ps1 loads into the game before its first instruction (step 39).
+//  - in production, inside the Frida Gadget that is GameCache's SDL2.dll (frida-gadget-sdl: SDL2 is in it too), so
+//    starting prog.exe loads it; SDL2.config makes it run main.js, and prog.exe waits for that (src/standalone.js).
 // Built with frida-compile (`npm run build`: dist/main.js). That bundle is Frida's own package format, so
 // dr2c-mod-loader can no longer run it as a nested mod (it evaluates a mod's index.js as a plain script).
 
@@ -10,16 +10,12 @@ globalThis.drtVersion = require('./package.json').version;
 const log = require('./src/log');
 const host = require('./src/host');
 
-// Start Game.ps1 holds the game until this says the host is in (the event Local\drt-js-ready-<pid>)
-function signalReady() {
-    try {
-        const k = Process.getModuleByName('kernel32.dll');
-        const open = new NativeFunction(k.getExportByName('OpenEventW'), 'pointer', ['uint32', 'int', 'pointer'], 'stdcall');
-        const set = new NativeFunction(k.getExportByName('SetEvent'), 'int', ['pointer'], 'stdcall');
-        const close = new NativeFunction(k.getExportByName('CloseHandle'), 'int', ['pointer'], 'stdcall');
-        const h = open(2, 0, Memory.allocUtf16String(`Local\\drt-js-ready-${Process.id}`)); // EVENT_MODIFY_STATE
-        if (!h.isNull()) { set(h); close(h); }
-    } catch (e) { log.error('could not tell the launcher the host is ready', e); }
+// GameCache's prog.exe started on its own: its saves and settings, before the game reads them
+const standalone = require('./src/standalone');
+try {
+    standalone.install();
+} catch (e) {
+    standalone.refuse(e);
 }
 
 // the feature pack's .drmod on the stock exe (step 47): before anything is hooked, before the game runs
@@ -34,5 +30,5 @@ try {
 } catch (e) {
     log.error('Death Road Together did not start', e);
 } finally {
-    signalReady();
+    standalone.release();
 }
